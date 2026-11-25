@@ -216,22 +216,17 @@ cet_add_compiler_flags(-g -O0)
 # install_headers()
 # install_source()
 
-cet_build_plugin(SimHits art::module LIBRARIES REG
-  Offline::Mu2eUtilities
-  Offline::RecoDataProducts
-)
-
-cet_build_plugin(SimRes art::module LIBRARIES REG
+cet_build_plugin(SimHits art::module
+  SOURCE SimHits_module.cc
+  LIBRARIES REG
+  daqana::alg
   daqana_art_obj
-  daqana_alg
+  Offline::GeometryService
+  Offline::ProditionsService
+  Offline::TrackerConditions
+  Offline::TrackerGeom
   Offline::Mu2eUtilities
   Offline::RecoDataProducts
-  art_root_io::TFileService_service
-  ROOT::Hist
-  ROOT::Core
-  ROOT::Gpad
-  ROOT::Graf
-  ROOT::RIO
 )
 
 cet_build_plugin(ReadTrkSegments art::module LIBRARIES REG

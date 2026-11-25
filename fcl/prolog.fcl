@@ -24,6 +24,20 @@ daqana : {
             allowMissing: true
             verbose: true
         }
+
+        SimHits : { module_type: SimHits
+            debugMode : 0           ## 
+            vDrift    : 66.0e-3
+            panelMnID : 236
+            beamMode  : 0
+            dyDx0     : 0.4         ## mean slope of the simulated segment
+            maxDyDx   : 0.          ## slope half-range (uniform) around dyDx0, 0: fixed
+            minDyDx   : 0.          ## exclude |dy/dx| <= minDyDx
+            x0        : 0.          ## mean X0 of the simulated segment, mm
+            sigX0     : 0.          ## X0 half-range (uniform), mm; 0: fixed
+            resolution: 0.          ## drift radius resolution, mm
+            seed      : 12345
+        }
     }
     
     filters   : {
@@ -170,8 +184,9 @@ daqana : {
         ReadTrkSegments : {
             module_type : ReadTrkSegments
             tsCollTag   : "PSegFinder"
-            minPanel    : 10
+            minPanel    : 10   ## force specifying
             maxPanel    : 9
+            minSegNHits : 10
             debugMode   : false
             debugBits       : [
                                "bit_09:0"

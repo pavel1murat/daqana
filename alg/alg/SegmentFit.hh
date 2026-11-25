@@ -31,10 +31,9 @@ public:
   double B(double A) {
     double smn     = fSts.yMean();
     double vd      = SegmentHit::fgVDrift;
-
-    double sig_yss = fSys.xMean()-fSys.yMean()*fSys.sigXY();
-    double sig_xss = fSxs.xMean()-fSxs.yMean()*fSxs.sigXY();
-    double x       = (sig_yss - A*sig_xss + vd*sqrt(1+A*A)*fSts.sigXY())/(1-smn*smn);
+                                        // b = ybar - A*xbar + [-smn*(cov_ys - A*cov_xs) + vd*sqrt(1+A^2)*cov_ts]/(1-smn^2)
+    double x       = fSys.xMean() - A*fSxs.xMean()
+                   + (-smn*(fSys.sigXY() - A*fSxs.sigXY()) + vd*sqrt(1+A*A)*fSts.sigXY())/(1-smn*smn);
 
     return x;
   }
@@ -43,10 +42,9 @@ public:
     double smn = fSts.yMean();
     double vd  = SegmentHit::fgVDrift;
 
-    double sig_xss = fSxs.xMean()-fSxs.yMean()*fSxs.sigXY();
-
-    // double x = (-1.)*(sig_xss+A*vd*fSts.sigXY()/sqrt(1+A*A))/(1-smn*smn);
-    double x = (-sig_xss + A*vd*fSts.sigXY()/sqrt(1+A*A))/(1-smn*smn);
+                                        // db/dA = -xbar + smn*cov_xs/(1-smn^2) + A*vd*cov_ts/(sqrt(1+A^2)*(1-smn^2))
+    double x = -fSxs.xMean() + smn*fSxs.sigXY()/(1-smn*smn)
+             + A*vd*fSts.sigXY()/(sqrt(1+A*A)*(1-smn*smn));
     return x;
   }
 

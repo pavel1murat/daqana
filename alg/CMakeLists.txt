@@ -16,12 +16,14 @@ include_directories(
 
 ROOT_GENERATE_DICTIONARY(${dict}
   SegmentFit.hh
+  SimPanel.hh
   LINKDEF ${subpkg}/Linkdef.h)
 
 set_property(SOURCE ${dict}.cxx PROPERTY generated)
 
 add_library(${lib} SHARED
   SegmentFit.cc
+  SimPanel.cc
   ${dict}.cxx
 )
 add_library(daqana::alg ALIAS ${lib})

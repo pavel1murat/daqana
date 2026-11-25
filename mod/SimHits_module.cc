@@ -3,6 +3,7 @@
 //          put the straw hits of the track into the event as a ComboHitCollection.
 //          the reconstruction of the segment is done by the SimRes module
 ///////////////////////////////////////////////////////////////////////////////
+#include <cmath>
 #include <format>
 #include <memory>
 #include <vector>
@@ -15,8 +16,14 @@
 #include "fhiclcpp/types/Name.h"
 #include "fhiclcpp/types/Sequence.h"
 
+#include "art/Framework/Principal/Run.h"
+#include "Offline/GeometryService/inc/GeomHandle.hh"
+#include "Offline/ProditionsService/inc/ProditionsHandle.hh"
 #include "Offline/RecoDataProducts/inc/ComboHit.hh"
-#include "SimPanel.hh"
+#include "Offline/TrackerConditions/inc/TrackerPanelMap.hh"
+#include "Offline/TrackerGeom/inc/Tracker.hh"
+#include "daqana/alg/SimPanel.hh"
+#include "daqana/art_obj/TrkSegment.hh"
 
 namespace mu2e {
 
@@ -27,63 +34,132 @@ public:
     using Comment = fhicl::Comment;
 
     fhicl::Atom<int>    debugMode  {Name("debugMode"  ), Comment("debug bits, see SimPanel.hh")};
-    fhicl::Atom<double> strawRadius{Name("strawRadius"), Comment("straw radius, mm")};
     fhicl::Atom<double> vDrift     {Name("vDrift"     ), Comment("drift velocity, mm/ns")};
+    fhicl::Atom<int>    panelMnID  {Name("panelMnID"  ), Comment("Minnesota ID of the simulated panel")};
     fhicl::Atom<int>    beamMode   {Name("beamMode"   ), Comment("1: line parameters of the odd-reco study")};
-    fhicl::Sequence<double> strawOffsetX{Name("strawOffsetX"), Comment("misalignment of the straws in X, 96 values, mm")};
-    fhicl::Sequence<double> strawOffsetY{Name("strawOffsetY"), Comment("misalignment of the straws in Y, 96 values, mm")};
+    fhicl::Atom<double> dyDx0      {Name("dyDx0"      ), Comment("mean slope dy/dx of the simulated segment"), 0.4};
+    fhicl::Atom<double> maxDyDx    {Name("maxDyDx"    ), Comment("half-range of the uniform slope variation around dyDx0, event to event; 0: fixed slope"), 0.};
+    fhicl::Atom<double> minDyDx    {Name("minDyDx"    ), Comment("slopes with |dy/dx| <= minDyDx are excluded; must be >= 0"), 0.};
+    fhicl::Atom<double> x0         {Name("x0"         ), Comment("mean X0 of the simulated segment (line passes through (X0,0)), mm"), 0.};
+    fhicl::Atom<double> sigX0      {Name("sigX0"      ), Comment("half-range of the uniform X0 variation, event to event, mm; 0: fixed X0"), 0.};
+    fhicl::Atom<double> resolution {Name("resolution" ), Comment("drift radius resolution, mm; 0: no smearing"), 0.};
+    fhicl::Atom<int>    seed       {Name("seed"       ), Comment("seed of the random number engine"), 12345};
   };
   using Parameters = art::EDProducer::Table<Config>;
 
   explicit SimHits(Parameters const& config);
 
+  void beginRun(art::Run& run) override;
   void produce(art::Event& event) override;
 
 private:
-  int    fDebugMode;
-  double fStrawRadius;
-  double fVDrift;
-  int    fBeamMode;
-  std::vector<double> fStrawOffsetX;
-  std::vector<double> fStrawOffsetY;
+  int                 fDebugMode;
+  double              fVDrift;
+  int                 fBeamMode;
+  int                 fPanelMnID;
+
+  ProditionsHandle<TrackerPanelMap> fTpmHandle;
+  ProditionsHandle<Tracker>         fAlignedTracker;   // same (aligned) geometry as used by PSegFinder
+  SimPanel            fSim;
+  
 };
 
 //-----------------------------------------------------------------------------
 SimHits::SimHits(Parameters const& config) : art::EDProducer(config) {
-  fDebugMode   = config().debugMode();
-  fStrawRadius = config().strawRadius();
-  fVDrift      = config().vDrift();
-  fBeamMode    = config().beamMode();
-  fStrawOffsetX = config().strawOffsetX();
-  fStrawOffsetY = config().strawOffsetY();
+  fDebugMode    = config().debugMode();
+  fVDrift       = config().vDrift();
+  fBeamMode     = config().beamMode();
+  fPanelMnID    = config().panelMnID();
+  fSim.fDyDx0      = config().dyDx0();
+  fSim.fMaxDyDx    = config().maxDyDx();
+  fSim.fMinDyDx    = config().minDyDx();
+  if (fSim.fMinDyDx < 0 or fSim.fMaxDyDx < 0) {
+    throw cet::exception("CONFIG") << "SimHits: minDyDx and maxDyDx must be >= 0\n";
+  }
+  if (fSim.fMaxDyDx > 0 and fSim.fMinDyDx >= std::fabs(fSim.fDyDx0)+fSim.fMaxDyDx) {
+    throw cet::exception("CONFIG") << "SimHits: no allowed slope, minDyDx >= |dyDx0|+maxDyDx\n";
+  }
+  fSim.fX0Mean     = config().x0();
+  fSim.fSigX0      = config().sigX0();
+  fSim.fResolution = config().resolution();
+  fSim.Seed(config().seed());
 
   produces<mu2e::ComboHitCollection>();
+  produces<TrkSegmentCollection>();
+}
+
+//-----------------------------------------------------------------------------
+// init the panel geometry - once per run, the panel map is a conditions object
+//-----------------------------------------------------------------------------
+void SimHits::beginRun(art::Run& run) {
+  auto const& tpm = fTpmHandle.get(art::EventID(run.run(),0,0));
+  // the reconstruction (PSegFinder) uses the aligned tracker, so must the simulation,
+  // otherwise the truth and the reconstructed hit coordinates differ by the alignment constants
+  auto const& trk = fAlignedTracker.get(art::EventID(run.run(),1,1));
+  fSim.Init(fPanelMnID,trk,tpm,fDebugMode);
 }
 
 //-----------------------------------------------------------------------------
 void SimHits::produce(art::Event& event) {
-  auto const straws = simpanel::straws(fDebugMode,fStrawOffsetX,fStrawOffsetY);
-  auto const line   = simpanel::line(fBeamMode,fDebugMode);
-  auto const hits   = simpanel::hitStraws(straws,line,fStrawRadius,fDebugMode);
+
+  SimPanel::Line_t line = fSim.line(fBeamMode);
+  
+  fSim.SimulateHits(line);
 
   auto chc = std::make_unique<mu2e::ComboHitCollection>();
-  for (size_t i=0; i<hits.size(); ++i) {
-    simpanel::Straw_t const& s = hits[i];
-                                        // the second hit has an extra 10 ns, as before
-    double sig_t0 = (i == 1) ? 10. : 0.;
-    double tmeas  = line.fT0+s.fDoca/fVDrift+sig_t0;
-    if (tmeas < 0) tmeas = 0;
+
+  int nhits = fSim.NHitStraws();
+  
+  for (int i=0; i<nhits; ++i) {
+    SimPanel::Straw_t const* s = fSim.HitStraw(i);
+    
+                                        // constant drift velocity
+
+    double tmeas  = line.fT0+fSim.SmearRadius(s->fDoca)/fVDrift;
 
     mu2e::ComboHit ch;
-    ch._sid                        = s.id;
+    ch._sid                        = s->id;
     ch._eend                       = mu2e::StrawEnd::cal;
     ch._etime[mu2e::StrawEnd::cal] = tmeas;
+    ch._time                       = tmeas;
     ch._ptime                      = 0;
-    ch._pos                        = CLHEP::Hep3Vector(0,s.fX,s.fY);
+                                        // ComboHit positions are in the tracker (DS) frame, the segment reconstruction
+                                        // transforms them to the panel frame (TrkSegment::InitHits) - don't pre-transform
+    ch._pos                        = s->fMid;
+    ch._nsh                        = 1;
+    ch._flag.merge(StrawHitFlag::energysel);
+    ch._edep                       = 0.001;
+
+    if (fDebugMode != 0) {
+      std::cout << std::format("simulated ComboHit: sid:{} ch.etime:{} ch.ptime:{} ch.pos:{:10.3f} {:10.3f} {:10.3f}\n",
+                               ch._sid.asUint16(),ch._etime[mu2e::StrawEnd::cal],ch._ptime,
+                               ch.pos().x(),ch.pos().y(),ch.pos().z());
+    }
     chc->push_back(ch);
   }
 
   event.put(std::move(chc));
+
+                                        // the simulated line (truth) as a single TrkSegment: tan=dy/dx, b=y(x=0)=Y0-dydx*X0;
+                                        // fXMean=fYMean=fTMean=0 (set below, Clear() does not), so t0_rec()=T0 and y0_rec()=y(x=0)
+  auto segs = std::make_unique<TrkSegmentCollection>();
+  TrkSegment seg(fSim.fPlane,fSim.fPanel);
+  seg.fXMean       = 0;
+  seg.fYMean       = 0;
+  seg.fTMean       = 0;
+  seg.fNTransitions= 0;
+  seg.fPar         = {};
+  seg.fPar.a       = line.fDyDx;
+  seg.fPar.b       = line.fY0-line.fDyDx*line.fX0;   // y(x=0)
+  seg.fPar.tau     = line.fT0;
+  seg.fPar.nx      = line.fNx;
+  seg.fPar.ny      = line.fNy;
+  seg.fPar.chi2dof = 0;
+  seg.fTangentLine = seg.fPar;
+  seg.fPar4        = seg.fPar;
+  seg.fNGoodHits   = nhits;
+  segs->push_back(seg);
+  event.put(std::move(segs));
 }
 
 }  // namespace mu2e

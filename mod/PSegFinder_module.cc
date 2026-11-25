@@ -182,6 +182,7 @@ public:
     // now ready for the next event
     segments_.clear();
 
+    TLOG(TLVL_DEBUG) << std::format("n(time clusters):{}",tcColl_->size());
     // fill list of segments with hits
     for (auto const& timeCluster : *tcColl_) {
       for (auto hitIndex : timeCluster.hits()) {
@@ -327,6 +328,7 @@ public:
 
     if (DebugBit == 9) {
       int ntc = tcColl_->size();
+      std::cout << std::format("PSegFinder.bit_09: N(time clusters): {}\n",ntc);
       for (int icl = 0; icl < ntc; ++icl) {
         auto const& timeCluster = tcColl_->at(icl);
         mf::LogVerbatim("PSegFinder") << "Time cluster " << icl

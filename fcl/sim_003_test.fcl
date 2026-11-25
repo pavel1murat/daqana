@@ -1,0 +1,115 @@
+# -*- mode:tcl -*-
+#------------------------------------------------------------------------------
+# sr_002: segment reconstruction and analysis modules running chained
+# output : a histogram file
+#------------------------------------------------------------------------------
+BEGIN_PROLOG
+  bgHitFiles                  : @nil
+  INPUT_MODULE @protect_ignore: RootInput
+  TRIGGER_PATH @protect_ignore: ""                  ## ntupling only
+  PROCESS_NAME @protect_ignore: SR002
+END_PROLOG
+
+#include "Stntuple/fcl/stntuple_prologs.fcl"
+#include "daqana/fcl/prolog.fcl"
+#include "Stntuple/fcl/stntuple_templates.fcl"
+#------------------------------------------------------------------------------
+# services.DbService and services.ProditionsService
+# simulation...
+#------------------------------------------------------------------------------
+#include "rundb/latest/calibration_set_v000.fcl"
+
+process_name : @local::PROCESS_NAME
+
+source : { module_type: EmptyEvent
+    firstRun : 125470
+}
+
+#include "Stntuple/fcl/physics_table.fcl"
+
+physics.producers.SimHits : { @table::daqana.producers.SimHits
+    debugMode : 0    ## 15  # 15 = 0xf - 4 debug bits set
+    vDrift    : 66.0e-3
+    panelMnID : 236
+    beamMode  : 0
+    dyDx0     : 0.0
+    maxDyDx   : 0.42
+    minDyDx   : 0.39
+    x0        : 0.
+    sigX0     : 200
+    resolution: 0.2
+}
+
+physics.producers.TimeCluster : { @table::CosmicReco.SimpleTimeCluster
+    ComboHitCollection      : "SimHits"
+    HitBackgroundBits       : [] ## [ "Background", "Noisy", "Dead" ]
+    HitNonNoiseSelectionBits: [] ##  "EnergySelection" ]
+    minNStrawHits : 4 ## 8 
+    minNPanels    : 1
+    TimeWindow    : 100  ## 200               ## assume running with correct calibrations ## 400
+    TimeStep      : 50   ## 50
+    #  /validation/ minEDep       : 0.5e-3            ## addition
+    minNGoodHits  : 2                 ## addition
+}
+
+physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
+    chCollTag       : "SimHits"
+    tcCollTag       : "TimeCluster"
+    interactiveMode : 1
+    debugMode       : true ## false ## true ##
+    debugBits       : [
+                       "bit_09:1",
+                       "bit_10:1",
+                       "bit_11:1"
+                      ]
+#------------------------------------------------------------------------------
+# default : 66 un/ns
+#------------------------------------------------------------------------------
+    t2d_vDrift      : 66.e-3 ## 58.e-3
+    t2d_timeOffset  : 0.    ## 
+}
+
+physics.analyzers.ReadTrkSegments : { @table::daqana.analyzers.ReadTrkSegments
+    minPanel    : 180
+    maxPanel    : 191
+    minSegNHits : 4  ## 10
+    debugMode   : true ## false ## true ##
+    debugBits   : [
+                   "bit_03:1"   ## print input segments
+                   , "bit_04:1" 
+                   # "bit_05:1"
+                  ]
+}
+
+#------------------------------------------------------------------------------
+physics.path_t0 : [ # EventIDFilter,
+                   EWMProducer
+                   , SimHits, TimeCluster                           ## tracker
+                   , PSegFinder
+                   # , CaloDigiMaker, CaloRecoDigiMaker, CaloHitMaker        ## calorimeter
+                   # , CaloProtoClusterMaker, CaloClusterMaker
+                   # , CrvDigi, CrvRecoPulses, CrvCoincidenceClusterFinder   ## CRV
+                   # , LineFinder, KKLine                                    ## track reco
+                  ]
+
+physics.path_e0 : [ ReadTrkSegments ]                  ## [defaultOutput]/[]
+#------------------------------------------------------------------------------
+services.TFileService.fileName         : "hst.mu2e.kpp00s003r109n000.sr_002.125470_000001.root"   ## "/dev/null" ##
+
+services.message.destinations.log.categories.ArtReport.reportEvery : 1
+services.message.destinations.log.categories.ArtReport.limit       : 1000
+services.message.destinations.log.categories.ArtReport.timespan    : 300
+
+services.GeometryService.bFieldFile: "Offline/Mu2eG4/geom/bfgeom_no_field.txt"
+services.GeometryService.inputFile : "Offline/Mu2eG4/geom/geom_common_extracted_v06.txt"
+
+#------------------------------------------------------------------------------
+# tracking fcl-level mods
+#------------------------------------------------------------------------------
+#include "PassN/Tracker/TrkReco_epilog.fcl"
+
+#------------------------------------------------------------------------------
+# CRV fcl-level mods
+#------------------------------------------------------------------------------
+#include "Offline/CRVReco/fcl/epilog_extracted.fcl"
+#----------------------------------------------------------------------

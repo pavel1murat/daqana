@@ -7,4 +7,5 @@
 #pragma link C++  nestedtypedefs;
 #
 #pragma link C++  class  SegmentFit;
+#pragma link C++  class  SimPanel;
 #endif

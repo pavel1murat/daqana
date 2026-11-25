@@ -63,7 +63,7 @@ double SegmentFit::DfDa(double A) {
   double b       = B(A);
   double db_da   = DbDa(A);
   double tau     = Tau(A);
-  double dtau_da = DbDa(A);
+  double dtau_da = DtauDa(A);
 
   int npt = fSegment->NStraws();
   for (int i=0; i<npt; i++) {

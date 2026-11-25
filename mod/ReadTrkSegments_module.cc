@@ -53,17 +53,19 @@ public:
     using Name    = fhicl::Name;
     using Comment = fhicl::Comment;
 
-    fhicl::Atom<art::InputTag>   tsCollTag{Name("tsCollTag"), Comment("the collection of TrkSegments to read")};
-    fhicl::Atom<int>             minPanel {Name("minPanel" ), Comment("min panel number (0-215)")};
-    fhicl::Atom<int>             maxPanel {Name("maxPanel" ), Comment("max panel number (0-215)")};
-    fhicl::Atom<bool>            debugMode{Name("debugMode"), Comment("ON/OFF switch for all debug printouts")};
-    fhicl::Sequence<std::string> debugBits{Name("debugBits"), Comment("Debug switches in bitN:value form")};
+    fhicl::Atom<art::InputTag>   tsCollTag  {Name("tsCollTag"  ), Comment("the collection of TrkSegments to read")};
+    fhicl::Atom<int>             minPanel   {Name("minPanel"   ), Comment("min panel number (0-215)")};
+    fhicl::Atom<int>             maxPanel   {Name("maxPanel"   ), Comment("max panel number (0-215)")};
+    fhicl::Atom<int>             minSegNHits{Name("minSegNHits"), Comment("min NHits on a good segment")};
+    fhicl::Atom<bool>            debugMode  {Name("debugMode"  ), Comment("ON/OFF switch for all debug printouts")};
+    fhicl::Sequence<std::string> debugBits  {Name("debugBits"  ), Comment("Debug switches in bitN:value form")};
   };
   using Parameters = art::EDAnalyzer::Table<Config>;
 
   art::InputTag fTsCollTag;
   int           fMinPanel;
   int           fMaxPanel;
+  int           fMinSegNHits;
   bool          fDebugMode;
   int           debugBit_[100]{};
 //-----------------------------------------------------------------------------
@@ -104,6 +106,7 @@ public:
     TH1F* h_dr [96][2];                   // left and right residuals
     TH1F* h_dr2[96][2];                   // up and down residuals
     TH2F* h_dr_vs_doca;                   // drift vel
+    TH1F* h_occup;
   };
 
   struct SegHist_t {
@@ -111,6 +114,7 @@ public:
     TH1F* h_chi2d_all;                     // chi2/dof per segment
     TH1F* h_nhits[216];                    // number of hits with a ComboHit per segment
     TH1F* h_chi2d[216];                    // chi2/dof per segment
+    TH1F* h_dydx_all;
   };
 
   struct Hist_t {
@@ -175,10 +179,11 @@ ReadTrkSegments::ReadTrkSegments(Parameters const& config) :
   fNTs(0),
   fChColl(nullptr) {
   
-  fTsCollTag = config().tsCollTag();
-  fMinPanel  = config().minPanel();
-  fMaxPanel  = config().maxPanel();
-  fDebugMode = config().debugMode();
+  fTsCollTag   = config().tsCollTag();
+  fMinPanel    = config().minPanel();
+  fMaxPanel    = config().maxPanel();
+  fMinSegNHits = config().minSegNHits();
+  fDebugMode   = config().debugMode();
 
   fHistogramsBooked = false;
   
@@ -254,6 +259,10 @@ void ReadTrkSegments::book_pnl_histograms(PnlHist_t* Hist, int RunNumber, art::T
   name   = std::format("dr_vs_doca");
   title  = std::format("dr vs doca");
   Hist->h_dr_vs_doca = Dir->make<TH2F>(name.data(),title.data(),300,0,3,200,-5,5);
+
+  name   = std::format("occup");
+  title  = std::format("panel occupancy");
+  Hist->h_occup = Dir->make<TH1F>(name.data(),title.data(),96,0,96);
 }
 
 //-----------------------------------------------------------------------------
@@ -262,6 +271,7 @@ void ReadTrkSegments::book_seg_histograms(SegHist_t* Hist, int RunNumber, art::T
   
   Hist->h_nhits_all = Dir->make<TH1F>("nhits_all","number of hits with a ComboHit per segment, all panels",60,0,60);
   Hist->h_chi2d_all = Dir->make<TH1F>("chi2d_all","chi2/dof per segment, all panels",100,0,50);
+  Hist->h_dydx_all  = Dir->make<TH1F>("dydx_all" ,"dy/dx in the fit system, all panels",500,-0.25,0.25);
 
   for (int i=0; i<216; i++) {
     name  = std::format("nhits_{:03d}",i);
@@ -335,7 +345,7 @@ void ReadTrkSegments::book_histograms(int RunNumber) {
 
   for (int i=0; i<kNPnlHistSets; i++) {
     if (book_pnl_histset[i] != 0) {
-      art::TFileDirectory dir = tfs->mkdir(std::format("pnl_{}",i));
+      art::TFileDirectory dir = tfs->mkdir(std::format("pnl_{:03d}",i));
       fHist->pnl[i] = new PnlHist_t;
       book_pnl_histograms(fHist->pnl[i],RunNumber,&dir);
     }
@@ -407,12 +417,13 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
     float doca = fabs(Hit->Doca());
     float dr = Hit->R()-doca;
     if (fDebugMode and debugBit_[4]) {
-      std::cout << std::format("Hit plane:panel:straw:{:02d}:{:d}:{:02d} R:{:10.3f} doca:{:10.3f} dr:{:10.3f}\n",
+      std::cout << std::format("[ReadTrkSegments::fill_pnl_histograms] Hit plane:panel:straw:{:02d}:{:d}:{:02d} R:{:10.3f} doca:{:10.3f} dr:{:10.3f} Hit->Drs:{}\n",
                                Hit->Sid().plane(),Hit->Sid().panel(),Hit->Sid().straw(),
-                               Hit->R(),Hit->Doca(),dr);
+                               Hit->R(),Hit->Doca(),dr,Hit->Drs());
     }
 
     Hist->h_dr_vs_doca->Fill(doca,dr);
+    Hist->h_occup->Fill(is);
 
     if (doca > 0.5) {
       // plot residuals only for hits with well defined radius and drift sign
@@ -422,8 +433,8 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
       else if (Hit->Drs() < 0) {
         Hist->h_dr[is][1]->Fill(dr);
       }
-
-      if (HitP->seg_dydx > 0) {
+      // the difference of the two residuals below is sensitive to the displacement in X_fit direction
+      if (HitP->seg_dydx*Hit->Drs() > 0) {
         Hist->h_dr2[is][0]->Fill(dr);
       }
       else {
@@ -443,6 +454,7 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
   void ReadTrkSegments::fill_seg_histograms(SegHist_t* Hist, const TrkSegment* Seg, SegPar_t* SegP) {
     Hist->h_nhits_all->Fill(Seg->NHitsWithComboHit());
     Hist->h_chi2d_all->Fill(Seg->Chi2Dof());
+    Hist->h_dydx_all->Fill(Seg->DyDx());
     
     int p216 = Seg->Plane()*6+Seg->Panel();
     
@@ -472,7 +484,8 @@ void ReadTrkSegments::fill_histograms() {
   HitPar_t hitp;
   for (int is=0; is<fNTs; ++is) {
     TrkSegment const* seg = &fListOfSegments[is];
-    if (seg->NHitsWithComboHit() < 10) continue;
+    //    if (seg->NHitsWithComboHit() < 10) continue;
+    if (seg->NHitsWithComboHit() < fMinSegNHits) continue;
     if (seg->Chi2Dof()           > 10) continue;
     // skip vertical segments
     if (fabs(seg->Ny()) < 0.01) continue;
@@ -499,10 +512,18 @@ void ReadTrkSegments::fill_histograms() {
         //expect to have a hit
         fill_eff_histograms(fHist->eff[0],hit,&effp);
       }
+    }
 
+    for (int is=0; is<nstraws; ++is) {
+      SegmentHit* hit = seg->Hit(is);
+      // a straw with a long-term or short-term status flag is filled with light gray
+      bool good_straw = fTrackerStatus->strawStatus(StrawId(plane,panel,hit->Straw())).empty();
+      
+      if (not good_straw) continue;
       // these histograms have to be filled for straws with hits
       if (hit->ComboHit() == nullptr) continue;
-   
+
+      // the rest are not booked
       if ((p216 >= fMinPanel) and (p216 <= fMaxPanel)) {
         fill_pnl_histograms(fHist->pnl[p216],hit,&hitp);
       }
@@ -561,7 +582,7 @@ void ReadTrkSegments::analyze(art::Event const& event) {
       int nseg = fListOfSegments.size();
       for (int i = 0; i < nseg; ++i) {
         auto* seg = &fListOfSegments.at(i);
-        seg->print("on read");
+        seg->print("ReadTrkSegments: on read:");
       }
     }
     else {
