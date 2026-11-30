@@ -15,6 +15,8 @@ include_directories(
 )
 
 ROOT_GENERATE_DICTIONARY(${dict}
+  SegmentFitBase.hh
+  SegmentFit2.hh
   SegmentFit.hh
   SimPanel.hh
   LINKDEF ${subpkg}/Linkdef.h)
@@ -23,6 +25,8 @@ set_property(SOURCE ${dict}.cxx PROPERTY generated)
 
 add_library(${lib} SHARED
   SegmentFit.cc
+  SegmentFit2.cc
+  SegmentFitBase.cc
   SimPanel.cc
   ${dict}.cxx
 )

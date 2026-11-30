@@ -99,7 +99,8 @@ class SubmitJob:
             logger.error('--calib-ver=latest needs --calib-run and $RUNDB_DIR')
             sys.exit(1)
 
-        if (args.idsid):
+        empty_events = self.is_empty_events_source(args.fcl)
+        if (args.idsid and not empty_events):
             muse_work_dir = os.getenv('MUSE_WORK_DIR')
             if (not muse_work_dir):
                 logger.error('--idsid needs $MUSE_WORK_DIR, samdfc/ is a subdirectory of it')
@@ -112,7 +113,7 @@ class SubmitJob:
 #------------------------------------------------------------------------------
 # form the input file list, input_dsid and run number come from it
 #------------------------------------------------------------------------------
-        input_dsid, run_number, file_list = self.resolve_inputs(args)
+        input_dsid, run_number, file_list = self.resolve_inputs(args, empty_events)
 #------------------------------------------------------------------------------
 # output directory and job names, absolute paths: the job starts inside WORK_DIR
 #------------------------------------------------------------------------------
@@ -142,7 +143,7 @@ class SubmitJob:
             logger.info(f'output_dir: {output_dir}')
             if (file_list is not None):
                 logger.info(f'input file list:\n{file_list}')
-            else:
+            elif (args.source):
                 logger.info(f'input: -s {args.source}')
             return
 
@@ -151,6 +152,7 @@ class SubmitJob:
 # process redefinitions and appends
 #------------------------------------------------------------------------------
         self.run_shell(f'{overrides} > {q(job_fcl)}')
+        self.add_fcl_stub_to_hist_file(job_fcl, fcl_job_stub)
         with open(job_fcl, 'a', encoding="utf-8") as f:
             f.write('#----------------------------------------------------------------------\n')
             f.write('#  overrides by submit_mu2e_job.py\n')
@@ -203,11 +205,48 @@ class SubmitJob:
         logger.info(f'submitted, log in {os.path.join(output_dir, logfile)}')
 
 #------------------------------------------------------------------------------
-# returns (input_dsid, run_number, file_list), file_list is None when --source is used
+# add the input FCL basename to any configured TFileService output name
 #------------------------------------------------------------------------------
-    def resolve_inputs(self,args):
+    def add_fcl_stub_to_hist_file(self, fcl_path, fcl_stub):
+        with open(fcl_path, encoding="utf-8") as f:
+            text = f.read()
+
+        pattern = re.compile(
+            r'^(\s*services\.TFileService\.fileName\s*:\s*")(.*?)("[^\n]*)$',
+            re.MULTILINE)
+
+        def add_stub(match):
+            filename = match.group(2)
+            if (not filename or filename == '/dev/null'):
+                return match.group(0)
+            stem, extension = os.path.splitext(filename)
+            if (stem.endswith('.' + fcl_stub)):
+                return match.group(0)
+            return match.group(1) + stem + '.' + fcl_stub + extension + match.group(3)
+
+        text, count = pattern.subn(add_stub, text)
+        if (count):
+            with open(fcl_path, 'w', encoding="utf-8") as f:
+                f.write(text)
+
+    def is_empty_events_source(self, fcl_path):
+        with open(fcl_path, encoding="utf-8") as f:
+            fcl_text = f.read()
+        # Ignore FCL comments so an example or disabled source does not
+        # accidentally change how the job is submitted.
+        fcl_text = re.sub(r'#.*$', '', fcl_text, flags=re.MULTILINE)
+        source = re.search(r'\bsource\s*:\s*\{([^}]*)\}', fcl_text, re.DOTALL)
+        return bool(source and re.search(
+            r'\bmodule_type\s*:\s*"?EmptyEvents?\b', source.group(1)))
+
+    def resolve_inputs(self,args,empty_events=False):
         input_dsid = args.idsid
         run_number = args.run if args.run is not None else None
+
+        # EmptyEvents does not consume dataset input files; keep the dataset ID
+        # for output naming, but do not resolve its samdfc file list.
+        if (empty_events and args.idsid):
+            return input_dsid, run_number, None
 
         if (args.source):
             # single input file: the dataset ID comes from its Mu2e standard name

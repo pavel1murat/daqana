@@ -5,9 +5,13 @@
 // bit_09: print time clusters with hits
 // bit_10: debug, print segment parameters after the final fit
 // bit_11: debug, turn on SegmentFit printouts 
+// bit_12: events with chi2d>10 segments 
 ///////////////////////////////////////////////////////////////////////////////
 #include "TROOT.h"
 #include "daqana/mod/PSegFinder_module.hh"
+#include "daqana/alg/SegmentFit2.hh"
+#include "cetlib_except/exception.h"
+#include <memory>
 
 #include "Offline/TrackerGeom/inc/Panel.hh"
 #include "Offline/TrackerGeom/inc/Straw.hh"
@@ -84,8 +88,38 @@ public:
     , minimumHits_    (config().minimumHits())
     , maximumStrawGap_(config().maximumStrawGap())
     , interactiveMode_(config().interactiveMode())
+    , fitType_       (config().fitType())
+    , unbiasedResiduals_(config().unbiasedResiduals())
+    , maxSignPasses_   (config().maxSignPasses())
+    , minRadius_      (config().minRadius())
+    , fitIterations_   (config().fitIterations())
+    , fitTolA_         (config().fitTolA())
+    , fitTolTau_       (config().fitTolTau())
     , debugMode_      (config().debugMode())
   {
+    if (fitType_ != 1 and fitType_ != 2) {
+      throw cet::exception("CONFIG") << "PSegFinder: fitType must be 1 (SegmentFit) or 2 (SegmentFit2), got " << fitType_ << "\n";
+    }
+    if (fitType_ == 1 and config().t2d_uDrift() != 0.) {
+      throw cet::exception("CONFIG") << "PSegFinder: fitType 1 (SegmentFit) assumes a linear drift relation; t2d_uDrift must be 0\n";
+    }
+    {
+      std::string dbg = config().debugEvent();
+      if (not dbg.empty()) {
+        unsigned int r(0), s(0), e(0);
+        int consumed(0);
+        if (std::sscanf(dbg.c_str(), "%u:%u:%u%n", &r, &s, &e, &consumed) != 3 or
+            consumed != static_cast<int>(dbg.size())) {
+          throw cet::exception("CONFIG") << "PSegFinder: debugEvent must be run:subrun:event, got '" << dbg << "'\n";
+        }
+        debugEventOn_ = true;
+        debugRun_ = r; debugSubrun_ = s; debugEvent_ = e;
+      }
+    }
+    if (fitTolA_ <= 0. or fitTolTau_ <= 0.) {
+      throw cet::exception("CONFIG") << "PSegFinder: fitTolA and fitTolTau must be positive\n";
+    }
+    SegmentHit::SetUDrift (config().t2d_uDrift());
     for (auto const& setting : config().debugBits()) {
       int index = -1;
       int value = 0;
@@ -105,6 +139,7 @@ public:
     
     SegmentHit::SetVDrift (config().t2d_vDrift());
     SegmentHit::SetTOffset(config().t2d_timeOffset());
+    SegmentHit::SetSigmaR (config().hitSigmaR());
 
     static char* dummy[100];
     fAnaRint = TAnaRint::Instance(0,dummy);
@@ -158,6 +193,13 @@ public:
 
 //-----------------------------------------------------------------------------
  void PSegFinder::produce(art::Event& event) {
+   if (debugEventOn_ and event.run() == debugRun_ and event.subRun() == debugSubrun_ and event.event() == debugEvent_) {
+     interactiveMode_ = 1;
+     debugMode_       = 1;
+     
+     TLOG(TLVL_INFO) << "debugEvent " << debugRun_ << ":" << debugSubrun_ << ":" << debugEvent_
+                     << " reached: interactiveMode set to 1";
+   }
    trackerStatus_      = trackerStatus_h_.getPtr(event.id());
    auto const chHandle = event.getValidHandle<ComboHitCollection>(chCollTag_);
    chColl_             = chHandle.product();
@@ -268,39 +310,52 @@ public:
     }
 //-----------------------------------------------------------------------------
 // here the fit starts
-// fittedSegments only include those for which the fit has succeeded
+// fFittedSegments only include those for which the fit has succeeded
 //-----------------------------------------------------------------------------
     TrkSegment::Par_t fitParameters{};
-    std::vector<TrkSegment*> fittedSegments;
+    fFittedSegments.clear();
+    
     int nseg = segments_.size();
     for (int i=0; i<nseg; i++) {
       TrkSegment* segment = segments_[i];
       if (segment->NHitsWithComboHit() < minimumHits_) continue;
       if (segment->InitHits() != 0) continue;
 
-      SegmentFit fitter(segment);
-      fitter.DefineDriftDirections();
+      std::unique_ptr<SegmentFitBase> fitter;
+      if (fitType_ == 1) fitter = std::make_unique<SegmentFit>(segment);
+      else               fitter = std::make_unique<SegmentFit2>(segment);
+      fitter->SetUnbiasedResiduals(unbiasedResiduals_);
+      fitter->SetMaxSignPasses(maxSignPasses_);
+      fitter->SetMinRadius(minRadius_);
+      fitter->SetTolerances(fitTolA_, fitTolTau_);
+      fitter->DefineDriftDirections();
       if (debugMode_ and (debugBit_[8] > 0)) segment->print("after drift-sign assignment");
-      fitter.Fit(4, 0, nullptr, &fitParameters);
-      fittedSegments.push_back(segment);
+      fitter->Fit(fitIterations_, 0, nullptr, &fitParameters);
+      fFittedSegments.push_back(segment);
+      if (debugMode_ and debugBit_[12]) {
+        if (segment->Chi2Dof() > 10) {
+          TLOG(TLVL_INFO) << std::format("event:{}:{}:{} segment chi2d: {:10.3}\n",
+                                         event.run(),event.subRun(),event.event(),segment->Chi2Dof());
+        }
+      }
     }
 
-    int nfs = fittedSegments.size();
-    for (int i=0; i<nfs; i++) {
-      TrkSegment* seg = fittedSegments[i];
-      seg->UpdateHitParameters();
-    }
+    // int nfs = fittedSegments.size();
+    // for (int i=0; i<nfs; i++) {
+    //   TrkSegment* seg = fittedSegments[i];
+    //   seg->UpdateHitParameters();
+    // }
 
      if (debugMode_ and (debugBit_[10] > 0)) {
-      for (auto* seg : fittedSegments) seg->print("final fit result");
+      for (auto* seg : fFittedSegments) seg->print("final fit result");
     }
 
-    if (debugMode_) {
-      std::cout << std::format("Reconstructed {} segment candidates in event ",segments_.size()) << event.id() << std::endl;
-    }
+    // if (debugMode_) {
+    //   std::cout << std::format("Reconstructed {} segment candidates in event ",segments_.size()) << event.id() << std::endl;
+    // }
     // the segments with the final fit, copies of the module's segments: the segment hits refer to the ComboHits
     auto segments = std::make_unique<TrkSegmentCollection>();
-    for (auto* segment : fittedSegments) {
+    for (auto* segment : fFittedSegments) {
       TrkSegment copy = *segment;
       copy.setComboHits(nullptr);      // the pointer is valid only while the event is processed
       segments->push_back(copy);
@@ -371,7 +426,12 @@ public:
   void PSegFinder::plot_segment(int I) {
 
     TArc* arc;
-    
+
+    int nseg = segments()->size();
+    if (I >= nseg) {
+      TLOG(TLVL_ERROR) << std::format("I:{} > nsegments:{}. BAIL OUT",I,segments()->size());
+      return;
+    }
     TrkSegment* seg = segments()->at(I);
     int pln   = seg->Plane();
     int pnl   = seg->Panel();
@@ -436,7 +496,7 @@ public:
       const CLHEP::Hep3Vector& pos = str.getMidPoint();
       double x = pos.x()*vdir.x()+pos.y()*vdir.y();
       // double y = pos.x()*udir.x()+pos.y()*udir.y();
-      //      std::cout << std::format("i,pos.x,pos.y,pos.z,x,y:{:2d} {:10.3f} {:10.3f} {:10.3f} {:10.3f} {:10.3f} {:8.3f}\n",
+      //      std::cout << std::format("i,pos.wx,pos.wy,pos.z,x,y:{:2d} {:10.3f} {:10.3f} {:10.3f} {:10.3f} {:10.3f} {:8.3f}\n",
       // i,pos.x(),pos.y(),pos.z()-zmean,x,y,r);
 
       // TArc(x1,y1,radius): the circle of the straw, horizontal = z, vertical = radial coordinate
@@ -503,12 +563,12 @@ public:
         const SegmentHit* sgh = seg->Hit(ih);
         if (sgh->fComboHit != nullptr) {
           CLHEP::Hep3Vector ds = sgh->fComboHit->posCLHEP();
-          dh += (ds.z()-zmean) - sz*sgh->y;
-          dv += (ds.x()*vdir.x()+ds.y()*vdir.y()) - sgh->x;
+          dh += (ds.z()-zmean) - sz*sgh->wy;
+          dv += (ds.x()*vdir.x()+ds.y()*vdir.y()) - sgh->wx;
           nCombo += 1;
         }
-        xmin = std::min(xmin,sgh->x);
-        xmax = std::max(xmax,sgh->x);
+        xmin = std::min(xmin,sgh->wx);
+        xmax = std::max(xmax,sgh->wx);
       }
       dh /= nCombo;
       dv /= nCombo;

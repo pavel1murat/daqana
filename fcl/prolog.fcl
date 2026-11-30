@@ -7,8 +7,17 @@ daqana : {
             tcCollTag       : "SimpleTimeCluster"       # time cluster coll tag
             t2d_vDrift      : 61.3e-3  ## mm/ns
             t2d_timeOffset  : 0.       ## ns
+            hitSigmaR       : 0.200    ## 200 um
             minimumHits     : 4
             maximumStrawGap : 4
+            fitType         : 1        ## 1: SegmentFit (linear), 2: SegmentFit2 (R = V*t + U*t^2)
+            t2d_uDrift      : 0.       ## U in mm/ns^2, used by fitType 2 only
+            unbiasedResiduals : false  ## compute SegmentHit::fUbdr (refit without each hit); extra cost
+            minRadius       : 0.3      ## mm: hits with drift radius below this are excluded from the fit
+            debugEvent      : ""       ## run:subrun:event; when reached, interactiveMode is set to 1. Empty: off
+            maxSignPasses   : 0        ## drift-sign reassignment passes after the final fit (0: off)
+            fitTolA         : 1.e-6    ## fit convergence: |da| tolerance
+            fitTolTau       : 1.e-3    ## fit convergence: |dtau| tolerance (ns)
             debugMode       : false
             # Enable one or more switches, e.g. [ "bit_10:1" ]
             debugBits       : [
@@ -28,6 +37,7 @@ daqana : {
         SimHits : { module_type: SimHits
             debugMode : 0           ## 
             vDrift    : 66.0e-3
+            uDrift    : 0.          ## U in mm/ns^2, R = V*u + U*u^2 (0: linear)
             panelMnID : 236
             beamMode  : 0
             dyDx0     : 0.4         ## mean slope of the simulated segment
@@ -35,7 +45,7 @@ daqana : {
             minDyDx   : 0.          ## exclude |dy/dx| <= minDyDx
             x0        : 0.          ## mean X0 of the simulated segment, mm
             sigX0     : 0.          ## X0 half-range (uniform), mm; 0: fixed
-            resolution: 0.          ## drift radius resolution, mm
+            hitSigmaR : 0.          ## drift radius resolution, mm
             seed      : 12345
         }
     }
@@ -182,15 +192,16 @@ daqana : {
         }
 
         ReadTrkSegments : {
-            module_type : ReadTrkSegments
-            tsCollTag   : "PSegFinder"
-            minPanel    : 10   ## force specifying
-            maxPanel    : 9
-            minSegNHits : 10
-            debugMode   : false
-            debugBits       : [
-                               "bit_09:0"
-                              ]
+            module_type  : ReadTrkSegments
+            tsCollTag    : "PSegFinder"
+            simTsCollTag : ""
+            minPanel     : 10   ## force specifying
+            maxPanel     : 9
+            minSegNHits  : 10
+            debugMode    : false
+            debugBits    : [
+                            "bit_09:0"
+                           ]
         }
         
         TrackerDQM : { module_type:TrackerDQM

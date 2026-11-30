@@ -39,6 +39,7 @@ public:
     kLargeDrhoBit      = 0x0004,
     kSubsegmentBit     = 0x0008,
     kNoComboHitBit     = 0x0010,        // a straw of the segment without a ComboHit
+    kSmallRadiusBit    = 0x0040,        // drift radius below SegmentFitBase::fMinRadius at the parameters of the last fit iteration
   };
 
   static int              fgDebugMode;
@@ -82,7 +83,7 @@ public:
                                         // a straw without a ComboHit gets a hit with fIndex=-1
   void fillMissingStraws();
                                         // distance between the segment and the wire of each hit, after the final fit
-  void UpdateHitParameters();
+  // void UpdateHitParameters();
 
                                         // rotate by default (DoTransform=1)
 
@@ -160,7 +161,7 @@ public:
     const Par_t* par(Par);
     if (par == nullptr) par = &fPar;
 
-    double doca = (par->X0()-Pt->x)*par->Nux()+(par->Y0()-Pt->y)*par->Nuy(); // 
+    double doca = (par->X0()-Pt->wx)*par->Nux()+(par->Y0()-Pt->wy)*par->Nuy(); // 
     return doca;
   }
 
@@ -175,7 +176,7 @@ public:
     if (par == nullptr) par = &fPar;
 
     double rdrift = R(Pt,par->T0());
-    double dr     = (par->X0()-Pt->x)*par->Nux()+(par->Y0()-Pt->y)*par->Nuy() - rdrift*Pt->drs; // 
+    double dr     = (par->X0()-Pt->wx)*par->Nux()+(par->Y0()-Pt->wy)*par->Nuy() - rdrift*Pt->drs; // 
     return dr;
   }
 

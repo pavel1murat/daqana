@@ -101,15 +101,6 @@ void TrkSegment::fillMissingStraws() {
 }
 
 //-----------------------------------------------------------------------------
-void TrkSegment::UpdateHitParameters() {
-  for (auto& sgh : fListOfHits) {
-    sgh.fR    = R        (&sgh);
-    // sgh.t     = DriftTime(&sgh);
-    sgh.fDoca = Doca     (&sgh);
-  }
-}
-
-//-----------------------------------------------------------------------------
 void TrkSegment::Clear(){
   fIndex     = -1;
   fMask      =  0;
@@ -249,8 +240,8 @@ int TrkSegment::InitHits(int DoTransform) {
       }
       CLHEP::Hep3Vector wire = fTrkPanel->getStraw(sgh->fStraw).getMidPoint();
       if (DoTransform) wire  = fTrkPanel->dsToPanel()*wire;
-      sgh->x          = wire.y();
-      sgh->y          = wire.z();
+      sgh->wx          = wire.y();
+      sgh->wy          = wire.z();
       sgh->drs        = 0;
       sgh->sign_fixed = 0;
       sgh->fChi2      = -1.;
@@ -264,8 +255,8 @@ int TrkSegment::InitHits(int DoTransform) {
     if (DoTransform) {
       posl            = fTrkPanel->dsToPanel()*posl;
     }
-    sgh->x          = posl.y();
-    sgh->y          = posl.z();
+    sgh->wx          = posl.y();
+    sgh->wy          = posl.z();
     sgh->drs        = drs[i];
     sgh->sign_fixed = 0;
     sgh->fChi2      = -1.;
@@ -310,14 +301,14 @@ int TrkSegment::InitHits(int DoTransform) {
 
   for (int i=0; i<nstraws; i++) {
     SegmentHit* sgh  = Hit(i);
-    sgh->x -= fXMean;
-    sgh->y -= fYMean;
+    sgh->wx -= fXMean;
+    sgh->wy -= fYMean;
     const mu2e::ComboHit* ch = sgh->ComboHit();
     sgh->t  = (ch == nullptr) ? 0. : ch->time()-ch->propTime()-fTMean;
 
     if (fgDebugMode != 0) {
       std::cout << std::format(" {:2d} {:5d} {:10.3f} {:10.3f} {:10.3f}\n",
-                               i,sgh->fIndex,sgh->x,sgh->y,sgh->t);
+                               i,sgh->fIndex,sgh->wx,sgh->wy,sgh->t);
     }
   }
 //-----------------------------------------------------------------------------
@@ -348,17 +339,19 @@ double TrkSegment::Chi2() {
 
   int    nstraws = NStraws();
   for (int i=0; i<nstraws; ++i) {
-    SegmentHit* sgh = Hit(i);
-    sgh->fChi2 = -1;
-    if (sgh->IsGood() == 0)                                 continue;
-    const mu2e::ComboHit* ch = sgh->ComboHit();
-    double rd   = R(sgh,t0);
-    if (rd < 0) rd = 0;
-    if (rd > fgRStraw) rd = fgRStraw;
-    double dist  = (a*sgh->x + b - sgh->y)/sqrt(1+a*a)-rd*sgh->drs;
-    double sigr2 = sgh->fSigmaR*sgh->fSigmaR;
-    sgh->fChi2   = dist*dist/sigr2; 
-    chi2        += sgh->fChi2;
+    SegmentHit* hit = Hit(i);
+    hit->fChi2 = -1;
+    if (hit->IsGood() == 0)                                 continue;
+    const mu2e::ComboHit* ch = hit->ComboHit();
+    double rd   = R(hit,t0);
+    if      (rd < 0           ) rd = 0;
+    else if (rd > fgRStraw+0.2) rd = fgRStraw+0.2;
+    double dist  = (a*hit->wx + b - hit->wy)/sqrt(1+a*a)-rd*hit->drs;
+    double sigr2 = hit->fSigmaR*hit->fSigmaR;
+    hit->fR      = rd;
+    hit->fDoca    = Doca(hit);
+    hit->fChi2   = dist*dist/sigr2;
+    chi2        += hit->fChi2;
     n_good_hits += 1;
     nghl[ch->strawId().layer()] += 1;
   }
@@ -370,6 +363,8 @@ double TrkSegment::Chi2() {
   return chi2;
 }
 
+//-----------------------------------------------------------------------------
+// set new parameters and recalculate chi2
 //-----------------------------------------------------------------------------
 void  TrkSegment::UpdateParameters(double DyDx, double Y0, double T0, double Chi2Dof) {
   fPar.a   = DyDx;
@@ -442,8 +437,8 @@ int TrkSegment::DefineTangentLine() {
   double r1    = R(p1,t0);
   double r2    = R(p2,t0);
 
-  double dx    = p2->x-p1->x;
-  double dy    = p2->y-p1->y;
+  double dx    = p2->wx-p1->wx;
+  double dy    = p2->wy-p1->wy;
   double alp   = -p2->drs*r2+p1->drs*r1;
   
   double dr    = sqrt(dx*dx+dy*dy);
@@ -464,8 +459,8 @@ int TrkSegment::DefineTangentLine() {
   double nux   = -ny;
   double nuy   =  nx;
 
-  double x1    = p1->x+p1->drs*r1*nux;
-  double y1    = p1->y+p1->drs*r1*nuy;
+  double x1    = p1->wx+p1->drs*r1*nux;
+  double y1    = p1->wy+p1->drs*r1*nuy;
 
   double t     = -x1/nx;
                                         // parameters of the line, don't update T0
@@ -502,15 +497,15 @@ void TrkSegment::print(const char* Message, std::ostream& Stream) {
          << std::format("DyDx:{:10.5f} Y0:{:10.5f} Nx:{:10.5f} Ny:{:10.5f} T0:{:10.3f} chi2/DOF:{:8.3f}\n",
                         fPar.a,fPar.b,fPar.nx,fPar.ny,fPar.tau+fTMean,fPar.chi2dof);
 
-  Stream << std::format(" i   sid  pnl:str  mask   ch_mask       x      y        t      time      tprop  tdrift  radius drs      dR       doca        sigr    chi2   fixed\n");
-  Stream <<             "------------------------------------------------------------------------------------------------------------------------------------\n" ;
+  Stream << std::format(" i   sid  pnl:str  mask   ch_mask       x      y        t      time      tprop  tdrift  radius drs      dR        doca     sigr    chi2 fixed\n");
+  Stream <<             "---------------------------------------------------------------------------------------------------------------------------------------------\n" ;
   double t0 = fPar.T0();
   for (int i=0; i<nstraws; i++) {
     SegmentHit* sgh = Hit(i);
     const mu2e::ComboHit* ch = sgh->ComboHit();
     if (ch == nullptr) {
       Stream << std::format("{:2d}        {:2}:{}:{:2} 0x{:04x}            {:8.3f} {:6.3f}                                                        {:12.4f}\n",
-                            i,fPlane,fPanel,sgh->fStraw,sgh->fMask,sgh->x,sgh->y,sgh->fDoca);
+                            i,fPlane,fPanel,sgh->fStraw,sgh->fMask,sgh->wx,sgh->wy,sgh->fDoca);
       continue;
     }
     mu2e::StrawId sid = ch->strawId();
@@ -518,7 +513,7 @@ void TrkSegment::print(const char* Message, std::ostream& Stream) {
     Stream << std::format("{:2d} 0x{:04x} {:2}:{}:{:2} 0x{:04x} 0x{:08x}",
                           i,sid.asUint16(),sid.plane(),sid.panel(),sid.straw(),sgh->fMask, ch_flag);
     Stream << std::format(" {:8.3f} {:6.3f} {:7.3f} {:10.3f} {:7.3f} {:7.3f} {:7.3f} {:2d}",
-                          sgh->x,sgh->y,sgh->t,ch->time(),ch->propTime(),
+                          sgh->wx,sgh->wy,sgh->t,ch->time(),ch->propTime(),
                           DriftTime(sgh,t0),R(sgh,t0),sgh->drs);
     Stream << std::format(" {:10.4f} {:10.4f} {:7.3f} {:8.2f} {:5d}",
                           Dr(sgh,&fPar),Doca(sgh,&fPar),sgh->fSigmaR,sgh->fChi2,sgh->sign_fixed)

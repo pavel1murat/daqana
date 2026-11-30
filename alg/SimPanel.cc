@@ -35,7 +35,7 @@ namespace mu2e {
       Straw const& straw = panel.getStraw(is);
                                         // wire midpoint in the panel frame
       CLHEP::Hep3Vector p = dsToPanel*straw.getMidPoint();
-      Straw_t s{straw.id(), p.y(), p.z(), 0., 0, straw.getMidPoint()};
+      Straw_t s{straw.id(), p.y(), p.z(), 0., 0, 0, straw.getMidPoint()};
       fStraws.push_back(s);
       if (fDebugMode & 0x4) {
         std::cout << std::format("[SimPanel::Init] is:{:2d} layer:{} num:{:2d} x:{:10.3f} y:{:10.3f}\n",
@@ -92,8 +92,8 @@ namespace mu2e {
 
 //-----------------------------------------------------------------------------
 double SimPanel::SmearRadius(double R) {
-  if (fResolution <= 0) return R;
-  double r = R+fRn3.Gaus(0.,fResolution);
+  if (fHitSigmaR <= 0) return R;
+  double r = R+fRn3.Gaus(0.,fHitSigmaR);
   return (r > 0) ? r : 0.;
 }
 
@@ -108,11 +108,13 @@ double SimPanel::SmearRadius(double R) {
     
     for (auto& s : fStraws) {
       s.fHit = 0;
-      // distance (signed) from the track to the wire
+      // signed distance from the track to the wire, Nu is rotated by +90 deg wrt Line
       double dr = (Line.fY0-s.fY)*Line.fNuy+(Line.fX0-s.fX)*Line.fNux;
       if (fabs(dr) < fStrawRadius) {
         s.fHit = 1;
         s.fDoca = fabs(dr);
+        s.fDrs  = (dr > 0) ? 1 : -1;
+        
         fHitStraws.push_back(&s);
         if (fDebugMode & 0x2) {
           std::cout << std::format("-- SimPanel::SimulateHits: hit straw:{:2d} x0:{:10.3f}  y0:{:10.3f} doca:{:10.3f}\n",

@@ -7,15 +7,16 @@
 #include "TEllipse.h"
 
 #include "daqana/alg/SegmentFit.hh"
+
+#include <limits>
+#include <vector>
 #include <memory>
 
-
-int SegmentFit::fgDebugMode{0};
-int SegmentFit::fgDebugBits[100] = {}; 
+#include "TRACE/trace.h"
+#define TRACE_NAME "SegmentFit"
 
 //-----------------------------------------------------------------------------
-SegmentFit::SegmentFit(TrkSegment* Seg) {
-  fSegment = Seg;
+SegmentFit::SegmentFit(TrkSegment* Seg) : SegmentFitBase(Seg) {
   Init();
 }
 
@@ -46,8 +47,8 @@ double SegmentFit::F(double A) {
     SegmentHit* pt = fSegment->Hit(i);
     if (pt->IsGood() != 1) continue;
 
-    //    double ds = ((pt->y-A*pt->x-b)/sqrt(1+A*A)-(pt->t-tau)*pt->drs*vd)*(pt->x+A*pt->y);
-    double ds = ((A*pt->x+b-pt->y)/sqrt(1+A*A) + (tau-pt->t)*pt->drs*vd)*(pt->x+A*pt->y);
+    //    double ds = ((pt->wy-A*pt->wx-b)/sqrt(1+A*A)-(pt->t-tau)*pt->drs*vd)*(pt->wx+A*pt->wy);
+    double ds = ((A*pt->wx+b-pt->wy)/sqrt(1+A*A) + (tau-pt->t)*pt->drs*vd)*(pt->wx+A*pt->wy);
     sum += ds;
   }
 
@@ -70,10 +71,10 @@ double SegmentFit::DfDa(double A) {
     SegmentHit* pt = fSegment->Hit(i);
     if (pt->IsGood() != 1) continue;
     int    si = pt->drs;
-    //    double x1 = ((A*b-db_da*(A*A+1)-pt->x-A*pt->y)/pow(1+A*A,3/2.)+si*vd*dtau_da)*(pt->x+A*pt->y);
-    double x1 = ((pt->x + A*pt->y - A*b + db_da*(A*A+1))/pow(1+A*A,3/2.) + si*vd*dtau_da)*(pt->x+A*pt->y);
-    //    double x2 = ((pt->y-A*pt->x-b)/sqrt(1+A*A)-pt->drs*vd*(pt->t-tau))*pt->y;
-    double x2 = ((A*pt->x+b-pt->y)/sqrt(1+A*A) + si*vd*(tau-pt->t))*pt->y;
+    //    double x1 = ((A*b-db_da*(A*A+1)-pt->wx-A*pt->wy)/pow(1+A*A,3/2.)+si*vd*dtau_da)*(pt->wx+A*pt->wy);
+    double x1 = ((pt->wx + A*pt->wy - A*b + db_da*(A*A+1))/pow(1+A*A,3/2.) + si*vd*dtau_da)*(pt->wx+A*pt->wy);
+    //    double x2 = ((pt->wy-A*pt->wx-b)/sqrt(1+A*A)-pt->drs*vd*(pt->t-tau))*pt->wy;
+    double x2 = ((A*pt->wx+b-pt->wy)/sqrt(1+A*A) + si*vd*(tau-pt->t))*pt->wy;
     sum += x1+x2;
   }
 
@@ -96,8 +97,8 @@ int SegmentFit::CalculateLsqSums() {
     SegmentHit* pt = fSegment->Hit(i);
     if (pt->IsGood() != 1)                      continue;
     if (pt->drs != 0) {
-      fSxs.addPoint(pt->x,pt->drs);
-      fSys.addPoint(pt->y,pt->drs);
+      fSxs.addPoint(pt->wx,pt->drs);
+      fSys.addPoint(pt->wy,pt->drs);
       fSts.addPoint(pt->t,pt->drs);
     }
   }
@@ -106,172 +107,10 @@ int SegmentFit::CalculateLsqSums() {
 }
 
 //-----------------------------------------------------------------------------
-int SegmentFit::DefineDriftDirections(const TrkSegment::Par_t* Pin) {
-//-----------------------------------------------------------------------------
-// use two hits with known drift directions and also the first ant the last hits
-//-----------------------------------------------------------------------------
-  int sgn[4][2] = {{-1,-1}, {-1,1}, {1,-1}, {1,1}};
-  int ifirst(-1), ilast(-1);
-
-  if (SegmentFit::fgDebugMode != 0) {
-    std::cout << std::format("-- SegmentFit::{}:{} START\n",__func__,__LINE__);
-  }
-
-  int nhits = fSegment->NStraws();
-  for (int i=0; i<nhits; ++i) {
-    SegmentHit* pt  = fSegment->Hit(i);
-    if (pt->IsGood() == 0) continue;
-                                        // first good point
-    ifirst = i;
-    break;
-  }
-
-  for (int i=nhits-1; i>=0; --i) {
-    SegmentHit* pt  = fSegment->Hit(i);
-    if (pt->IsGood() == 0) continue;
-                                        // last good point
-    ilast = i;
-    break;
-  }
-
-  SegmentHit* pt[2];
-  pt[0] = fSegment->Hit(ifirst);
-  pt[1] = fSegment->Hit(ilast );
-
-  int    ibest(-1);
-  double chi2_best(1.e12);
-                                        // initial parameters
-  const TrkSegment::Par_t* pin = Pin;
-  if (pin == nullptr) pin = &fSegment->fTangentLine;
-  
-                                        // parameters: a,b,T0
-  TrkSegment::Par_t   fit_res[4];
-//-----------------------------------------------------------------------------
-// at this moment, only four points have their drift signs defined
-//-----------------------------------------------------------------------------
-  for (int i=0; i<4; i++) {
-    pt[0]->drs = sgn[i][0];
-    pt[1]->drs = sgn[i][1];
-
-    if (SegmentFit::fgDebugMode != 0) {
-      std::cout << std::format("-- SegmentFit::{}:{} signs: {}:{}\n",__func__,__LINE__,pt[0]->drs,pt[1]->drs);
-    }
-                                        // make sure always start from the same parameter values
-    Fit(1,0,pin,&fit_res[i]);
-//-----------------------------------------------------------------------------
-// four drift signs defined, fit , do not exclude the hits
-//-----------------------------------------------------------------------------
-    if (fit_res[i].chi2dof < chi2_best) {
-      ibest     = i;
-      chi2_best = fit_res[i].chi2dof;
-    }
-  }
-
-  if (SegmentFit::fgDebugMode != 0) {
-    std::cout << std::format("-- SegmentFit::{}:{} ibest:{} signs: {}:{} chi2_best:{:8.2f}\n",__func__,__LINE__,ibest,pt[0]->drs,pt[1]->drs,chi2_best);
-  }
-
-  TrkSegment::Par_t* pbest = &fit_res[ibest];
-//-----------------------------------------------------------------------------
-// update segment line parameters
-//-----------------------------------------------------------------------------
-  fSegment->fPar4 = *pbest;
-  fSegment->fPar  = *pbest;
-//-----------------------------------------------------------------------------
-// set drift directions of the first and the last hits
-//-----------------------------------------------------------------------------
-  pt[0]->drs = sgn[ibest][0];
-  pt[1]->drs = sgn[ibest][1];
-//-----------------------------------------------------------------------------
-// define drift directions of the rest hits wrt the best parameters
-//-----------------------------------------------------------------------------
-  for (int i=0; i<nhits; ++i) {
-    SegmentHit* p  = fSegment->Hit(i);
-    if (p->IsGood() == 0) continue;
-                                        // skip four points with [supposedly] defined drift directions
-    if (p->drs != 0) continue;
-    double dist   = (pbest->X0()-p->x)*pbest->Nux()+(pbest->Y0()-p->y)*pbest->Nuy();
-    double rdrift = fSegment->R(p,pbest->T0());
-    double dr1    = dist-rdrift;
-    double dr2    = dist+rdrift;
-    double min_dist(1.e6);
-    if (fabs(dr1) < fabs(dr2)) {
-      p->drs   =  1;
-      min_dist = fabs(dr1);
-    }
-    else {
-      p->drs   = -1;
-      min_dist = fabs(dr2);
-    }
-    if (min_dist > 1.) p->fMask |= TrkSegment::kLargeDrhoBit;
-  }
-  if (SegmentFit::fgDebugMode != 0) {
-    fSegment->print();
-    std::cout << std::format("-- SegmentFit::{}:{} END\n",__func__,__LINE__);
-  }
-
-  return 0;
-}
-
-//-----------------------------------------------------------------------------
-// which parameters to use ?
-//-----------------------------------------------------------------------------
-int SegmentFit::DisplaySegment() {
-//-----------------------------------------------------------------------------
-// plot the results after the last iteration, but before updating the points
-//-----------------------------------------------------------------------------
-  if (fgDebugMode) std::cout << std::format("-- SegmentFit::{}:{} START\n",__func__,__LINE__);
-      
-  int nhits = fSegment->NStraws();
-
-  double xm = (fSegment->Hit(nhits-1)->x+fSegment->Hit(0)->x)/2;
-  double dx = (fSegment->Hit(nhits-1)->x-fSegment->Hit(0)->x);
-  if (dx < 10) dx = 10;
-
-  // draw the line
-  double xmin = xm-dx/2-10.;  // mm
-  double xmax = xm+dx/2+10.;
-  double ymin = fSegment->DyDx()*xmin+fSegment->Y0();
-  double ymax = fSegment->DyDx()*xmax+fSegment->Y0();
-  TLine* l = new TLine(xmin,ymin,xmax,ymax);
-  l->SetLineColor(kRed+2);
-  l->Draw();
-
-  // draw hits
-
-  double t0 = fSegment->T0();
-  for (int i=0; i<nhits; i++) {
-    SegmentHit* pt = fSegment->Hit(i);
-    if (fgDebugMode and fgDebugBits[0] and (pt->fComboHit != nullptr)) {
-      pt->print(pt->ComboHit());
-    }
-    // straw
-    TEllipse* e = new TEllipse(pt->x,pt->y,2.5,0,0,360);
-    e->SetLineColor(kRed);
-    e->SetFillStyle(0);
-    e->Draw();
-    // hit
-    double r = fSegment->R(pt,t0);
-      TEllipse* e2 = new TEllipse(pt->x,pt->y,r,0,0,360);
-    if (pt->fMask == 0) {
-      e2->SetFillColor(kBlue-10);
-      e2->SetFillStyle(3003);
-    }
-    else {
-      e2->SetFillColor(kRed-10);
-      e2->SetFillStyle(3001);
-    }
-    e2->Draw();
-  }
-  if (fgDebugMode) std::cout << std::format("-- SegmentFit::{}:{} END\n",__func__,__LINE__);
-  return 0;
-}
-
-//-----------------------------------------------------------------------------
 // rc = 1: fit converged ???
 // assume that the initial tangent line is defined
 //-----------------------------------------------------------------------------
-int SegmentFit::Fit(int NItMax, int DoCleanup, const TrkSegment::Par_t* Pin, TrkSegment::Par_t* Par) {
+int SegmentFit::FitIterate(int NItMax, const TrkSegment::Par_t* Pin, TrkSegment::Par_t* Par) {
   int  converged(0);
 
   if (fgDebugMode) std::cout << std::format("-- SegmentFit::{}:{} START\n",__func__,__LINE__);
@@ -287,6 +126,8 @@ int SegmentFit::Fit(int NItMax, int DoCleanup, const TrkSegment::Par_t* Pin, Trk
     if (fgDebugMode) {
       std::cout << std::format("SegmentFit::{} -- fit iteration:{} a0:{:10.5}\n", __func__,iter,a0);
     }
+                                        // radius cut from the tau of the previous iteration
+    int nrad = UpdateMinRadiusMask(tau0);
                                         // all drift directions have to be defined
     CalculateLsqSums();
 
@@ -339,8 +180,8 @@ int SegmentFit::Fit(int NItMax, int DoCleanup, const TrkSegment::Par_t* Pin, Trk
 //         n_good_hits += 1;
 //         int    si  = pt->drs;
 //         double ri  = fSegment->R(i)*si;
-//         double xi  = pt->x+nux*ri;
-//         double yi  = pt->y+nuy*ri;
+//         double xi  = pt->wx+nux*ri;
+//         double yi  = pt->wy+nuy*ri;
 //         double rho = ((x0-xi)*nux+(y0-yi)*nuy)*si;
 //         double chi2_hit = rho*rho/(0.2*0.2);
 //         if (fgDebugMode) {
@@ -383,21 +224,102 @@ int SegmentFit::Fit(int NItMax, int DoCleanup, const TrkSegment::Par_t* Pin, Trk
 //       }
 //       std::cout << std::format("SegmentFit::{}:{} chi2:{:8.3f} drho:{:8.5f}",__func__,__LINE__,chi2_dof,drho) << std::endl;
 //     }
-    if (fabs(tau - tau0) < 0.1) {
+    if (nrad == 0 and fabs(a1 - a0) < fTolA and fabs(tau - tau0) < fTolTau) {
       converged = 1;
       break;
     }
 //-----------------------------------------------------------------------------
 // continue iterations
 //-----------------------------------------------------------------------------
-    a0 = a1;
+    a0   = a1;
+    tau0 = tau;
   }
                                         // return best parameters
   *Par = fSegment->fPar;
+  if (fgDebugMode) CheckStationarity("SegmentFit::FitIterate");
 
   if (fgDebugMode)  std::cout << std::format("-- SegmentFit::{} END  Par->chi2_dof:{:8.2f} converged:{}\n",__func__,Par->chi2dof,converged);
 
   return converged;
+}
+
+//-----------------------------------------------------------------------------
+// task 011: "unbiased" residuals. For each good hit: exclude it, refit the N-1 remaining hits
+// starting from the N-hit parameters, store the residual of the excluded hit to the N-1 segment
+// in SegmentHit::fUbdr. The N-hit segment parameters and hit masks are restored at the end.
+//-----------------------------------------------------------------------------
+int SegmentFit::UnbiasedResiduals() {
+  const int kExcludedBit(0x1);        // same bit as the "bad hit" flag
+  const int kNItUnbiased(10);
+  const int kMinNGood(4);             // fits of N-1 hits need at least this many good hits
+
+  TrkSegment::Par_t saved = fSegment->fPar;     // parameters of the fit with all N hits
+  std::vector<double> chi2s(fSegment->NStraws());   // hit chi2 of the fit with all N hits (Chi2() overwrites it)
+  for (int i=0; i<fSegment->NStraws(); ++i) chi2s[i] = fSegment->Hit(i)->fChi2;
+
+  int nh = fSegment->NStraws();
+  std::vector<int> masks(nh);
+  int ngood(0);
+  for (int i=0; i<nh; ++i) {
+    SegmentHit* pt = fSegment->Hit(i);
+    masks[i] = pt->fMask;
+    if (pt->IsGood()) ++ngood;
+  }
+
+  for (int i=0; i<nh; ++i) {
+    SegmentHit* pt = fSegment->Hit(i);
+    if (pt->IsGood() != 1) continue;
+    if (ngood-1 < kMinNGood) {
+      pt->fUbdr = std::numeric_limits<double>::quiet_NaN();
+      continue;
+    }
+    pt->fMask |= kExcludedBit;
+    TrkSegment::Par_t par1;
+    FitIterate(kNItUnbiased, &saved, &par1);
+
+    double A       = fSegment->fPar.a;
+    double B       = fSegment->fPar.b;
+    double tau     = fSegment->fPar.tau;
+    double c       = 1./std::sqrt(1.+A*A);
+    double dist    = c*(A*pt->wx + B - pt->wy);                      // signed distance, as in F()
+    double rdrift  = SegmentHit::fgVDrift*(pt->t - tau);           // linear drift relation (SegmentFit)
+    pt->fUbdr    = dist - pt->drs*rdrift;
+    pt->fMask      = masks[i];
+  }
+
+  // restore everything the N-1 fits changed: hit masks, segment parameters, hit chi2,
+  // and the least-squares sums (they were built from the N-1 hits in the last iteration)
+  for (int i=0; i<nh; ++i) {
+    SegmentHit* pt = fSegment->Hit(i);
+    pt->fMask = masks[i];
+    pt->fChi2 = chi2s[i];
+  }
+  fSegment->fPar = saved;
+  CalculateLsqSums();
+
+  return 0;
+}
+
+//-----------------------------------------------------------------------------
+// nearest-side drift sign of every good hit with a sign, wrt the current line and tau:
+// d = signed distance hit-line (same as F), R = V*(t - tau); sign s minimizes |d - s*R|
+//-----------------------------------------------------------------------------
+int SegmentFit::ReassignSigns() {
+  double a   = fSegment->fPar.a;
+  double b   = fSegment->fPar.b;
+  double tau = fSegment->fPar.tau;
+  double vd  = SegmentHit::fgVDrift;
+  double sq  = sqrt(1.+a*a);
+  int    nchg(0);
+  for (int i = 0; i < fSegment->NStraws(); i++) {
+    SegmentHit* pt = fSegment->Hit(i);
+    if ((pt->fMask & ~TrkSegment::kSmallRadiusBit) != 0 or pt->drs == 0) continue;
+    double d = (a*pt->wx + b - pt->wy)/sq;
+    double R = vd*(pt->t - tau);
+    int    s = (std::fabs(d-R) <= std::fabs(d+R)) ? 1 : -1;
+    if (s != pt->drs) { pt->drs = s; nchg++; }
+  }
+  return nchg;
 }
 
 //-----------------------------------------------------------------------------
@@ -409,7 +331,7 @@ double SegmentFit::DChi2Db  (double A, double B, double Tau) {
     if (not p->IsGood())                                    continue;
                                         // do we need to skip bad hits ? - I think, we do! 
     double tdrift = p->t+fSegment->fTMean-Tau;
-    double dist   = (A*p->x + B - p->y)/sqrt(1+A*A) - p->drs*tdrift*SegmentHit::fgVDrift;
+    double dist   = (A*p->wx + B - p->wy)/sqrt(1+A*A) - p->drs*tdrift*SegmentHit::fgVDrift;
     sum += dist;
   }
 
@@ -424,7 +346,7 @@ double SegmentFit::DChi2Dtau  (double A, double B, double Tau) {
     SegmentHit* p = fSegment->Hit(i);
     if (not p->IsGood())                                    continue; 
     double tdrift = p->t+fSegment->fTMean-Tau;
-    double dist   = (A*p->x + B - p->y)/sqrt(1+A*A) - p->drs*tdrift*SegmentHit::fgVDrift;
+    double dist   = (A*p->wx + B - p->wy)/sqrt(1+A*A) - p->drs*tdrift*SegmentHit::fgVDrift;
     sum          += dist*p->drs;
   }
 
@@ -440,10 +362,10 @@ double SegmentFit::DChi2Da  (double A, double B, double Tau) {
     if (not p->IsGood())                                    continue; 
     double tdrift = p->t+fSegment->fTMean-Tau;
     double rdrift = tdrift*SegmentHit::fgVDrift;
-    double d1     = (p->y-A*p->x-B)/sqrt(1+A*A);
+    double d1     = (p->wy-A*p->wx-B)/sqrt(1+A*A);
     double dist   = d1+rdrift*p->drs;
     printf("i:%2i  d1:%12.5f dist:%12.5f  rdrift:%12.5f\n",i,d1,dist,rdrift);
-    double d2     = p->x*(1+A*A)+A*(p->y-A*p->x-B);
+    double d2     = p->wx*(1+A*A)+A*(p->wy-A*p->wx-B);
     sum          += dist*d2;
   }
 

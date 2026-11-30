@@ -3,14 +3,10 @@
 
 #include "Offline/Mu2eUtilities/inc/LsqSums2.hh"
 #include "daqana/art_obj/TrkSegment.hh"
+#include "daqana/alg/SegmentFitBase.hh"
 
-class SegmentFit {
+class SegmentFit : public SegmentFitBase {
 public:
-
-  static int  fgDebugMode;
-  static int  fgDebugBits[100];
-
-  TrkSegment* fSegment;                 // cached segment
 
   //  Par_t      fP0;
 
@@ -69,20 +65,22 @@ public:
   double      DChi2Db  (double A, double B, double Tau);
   double      DChi2Dtau(double A, double B, double Tau);
 
-  int         Fit(int NIterations, int DoCleanup, const TrkSegment::Par_t* Pin, TrkSegment::Par_t* Par);
+  //  int         Fit(int NIterations, int DoCleanup, const TrkSegment::Par_t* Pin, TrkSegment::Par_t* Par) override;
+
+  //  int         UnbiasedResiduals();        // task 011: SegmentHit::fUbdr
   int         Init();
-                                        // find the segment line parameters using two seed hits and two edge hits
-  int         DefineDriftDirections(const TrkSegment::Par_t* Pin = nullptr);
+                                          // find the segment line parameters using two seed hits and two edge hits
   int         CalculateLsqSums();
-  int         DisplaySegment();
+
+  //  int         DefineDriftDirections(const TrkSegment::Par_t* Pin = nullptr) override;
+  //  int         DisplaySegment       () override;
+  // Newton iterations only
+  int         FitIterate(int NIterations, const TrkSegment::Par_t* Pin, TrkSegment::Par_t* Par) override;
+  int         ReassignSigns() override;   // nearest-side drift signs from the current line; returns number changed
+  int         UnbiasedResiduals() override;
                                         // if nullptr, use fTangentLine
   int         DefineTangentLine(TrkSegment::Par_t* Par = nullptr);
 
-  static int  DebugMode()      { return fgDebugMode;    }
-  static int  DebugBit (int I) { return fgDebugBits[I]; }
-
-  static void SetDebugMode(int Mode) { fgDebugMode = Mode; }
-  static void DebugBit(int I, int Val) { fgDebugBits[I] = Val; }
 };
 
 #endif

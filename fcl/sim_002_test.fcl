@@ -8,6 +8,7 @@ BEGIN_PROLOG
   INPUT_MODULE @protect_ignore: RootInput
   TRIGGER_PATH @protect_ignore: ""                  ## ntupling only
   PROCESS_NAME @protect_ignore: SR002
+  HIT_SIGMA_R  @protect_ignore: 0.050
 END_PROLOG
 
 #include "Stntuple/fcl/stntuple_prologs.fcl"
@@ -28,16 +29,18 @@ source : { module_type: EmptyEvent
 #include "Stntuple/fcl/physics_table.fcl"
 
 physics.producers.SimHits : { @table::daqana.producers.SimHits
-    debugMode : 0    ## 15  # 15 = 0xf - 4 debug bits set
+    debugMode : 0   ## 15  # 15 = 0xf - 4 debug bits set
     vDrift    : 66.0e-3
+    uDrift    : 0. ## -0.2e-3     # small quadratic corrections
     panelMnID : 236
     beamMode  : 0
     dyDx0     : 0.0
-    maxDyDx   : 0.3
-    minDyDx   : 0.1
+    maxDyDx   : 0.3    ## 0.42
+    minDyDx   : 0.1    ## 0.39
     x0        : 0.
-    sigX0     : 200
-    resolution: 0.2
+    sigX0     : 300
+#     resolution: 0.                  ## aim for perfection in this test, check of the fitter
+    hitSigmaR : @local::HIT_SIGMA_R   ## 200 um, the perfection check passed
 }
 
 physics.producers.TimeCluster : { @table::CosmicReco.SimpleTimeCluster
@@ -55,29 +58,38 @@ physics.producers.TimeCluster : { @table::CosmicReco.SimpleTimeCluster
 physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
     chCollTag       : "SimHits"
     tcCollTag       : "TimeCluster"
-    interactiveMode : 0
-    debugMode       : false ## true ##
+    interactiveMode : 0 ## 1 ## 1
+#    debugEvent      : "125470:0:24"
+    debugMode       : true ## false ## true ##
     debugBits       : [
-                       "bit_09:1",
-                       "bit_10:1",
-                       "bit_11:1"
+                       ## "bit_09:1",
+                       # "bit_10:1",
+                       # "bit_11:1",
+                       "bit_12:1"        ## events with segment chi2d > 10
                       ]
 #------------------------------------------------------------------------------
+# fit and fit assumptions    
 # default : 66 un/ns
 #------------------------------------------------------------------------------
+    fitType         : 1
     t2d_vDrift      : 66.e-3 ## 58.e-3
     t2d_timeOffset  : 0.    ## 
+    t2d_uDrift      : 0.    ## start from the linear hypothesis
+    #     t2d_uDrift      : -0.2e-3 ## 0.    ## 0.1e-3     # um/ns^2 small quadratic corrections
+    hitSigmaR       : @local::HIT_SIGMA_R
+    maxSignPasses   : 1
 }
 
 physics.analyzers.ReadTrkSegments : { @table::daqana.analyzers.ReadTrkSegments
-    minPanel    : 180
-    maxPanel    : 191
-    minSegNHits : 10
+    simTsCollTag : "SimHits"
+    minPanel    : 187
+    maxPanel    : 187
+    minSegNHits : 10  ## 10
     debugMode   : false ## true ##
     debugBits   : [
-                   # "bit_03:1"
-                   # "bit_04:1", 
-                   "bit_05:1"
+                   "bit_03:1"   ## print input segments
+                   , "bit_04:1" 
+                   # "bit_05:1"
                   ]
 }
 
@@ -94,7 +106,7 @@ physics.path_t0 : [ # EventIDFilter,
 
 physics.path_e0 : [ ReadTrkSegments ]                  ## [defaultOutput]/[]
 #------------------------------------------------------------------------------
-services.TFileService.fileName         : "hst.mu2e.kpp00s003r109n000.sr_002.125470_000001.root"   ## "/dev/null" ##
+services.TFileService.fileName         : "hst.mu2e.sim00s000r000n000.sim_002.125470_000001.root"   ## "/dev/null" ##
 
 services.message.destinations.log.categories.ArtReport.reportEvery : 1
 services.message.destinations.log.categories.ArtReport.limit       : 1000

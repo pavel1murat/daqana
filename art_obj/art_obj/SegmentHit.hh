@@ -16,9 +16,10 @@ struct SegmentHit {
   uint16_t                fSid;                          // integer part of Sid
   const mu2e::ComboHit*   fComboHit;                     // the ComboHit, set from fIndex by TrkSegment::setComboHits, transient, null if fIndex<0
   double                  fDoca;                         // distance between the segment and the wire, after the final fit
+  double                  fUbdr;                         // "unbiased" doca, comes from the fit with the hit excluded
   int                     fMask;                         // 0: ok , 0x1: bad
-  double                  x;
-  double                  y;
+  double                  wx;                            // wire position x, panel frame
+  double                  wy;                            // wire position y, panel frame
   double                  t;                             // not the drift time, but t=time-tprop (-fTMean)
   int                     drs;                           // drift sign (direction)
   int                     sign_fixed;                    // if 1, the drift sign is not updated any more
@@ -28,8 +29,10 @@ struct SegmentHit {
   double                  fChi2;                         // hit contribution to the segment chi^2
 
                                                          // drift velocity parameterization : R = A*(T-T0)
-  static double           fgVDrift;                      // um/ns, defined in TrkSegment.cc
+  static double           fgVDrift;                      // mm/ns, defined in SegmentHit.cc
+  static double           fgUDrift;                      // mm/ns^2: quadratic coefficient U, 0 = linear
   static double           fgTOffset;
+  static double           fgSigmaR;                      // microns
 
   SegmentHit(); // default constructor needed by the I/O
 
@@ -37,6 +40,7 @@ struct SegmentHit {
 
   const mu2e::ComboHit* ComboHit() const { return fComboHit;    }
   double                Doca    () const { return fDoca;        }
+  double                Ubdr  () const { return fUbdr;      }
   double                Drs     () const { return drs;          }
   int                   IsGood  () const { return (fMask == 0); }
   double                R       () const { return fR;           }
@@ -48,14 +52,19 @@ struct SegmentHit {
 
   static void SetTOffset(double T) { fgTOffset = T; }
   static void SetVDrift (double V) { fgVDrift  = V; }
+  static void SetUDrift (double U) { fgUDrift  = U; }
+  static void SetSigmaR (double S) { fgSigmaR  = S; }
 //-----------------------------------------------------------------------------
-// R in mm, t in ns ; implement simplest non-linearity
+// drift radius R in mm for drift time T in ns: R = V*t + U*t^2, t = T + fgTOffset
+// U = 0 gives the linear relation
 //-----------------------------------------------------------------------------
   static double T2D(double T) {
-    double r = (T+fgTOffset)*fgVDrift;
+    double t = T+fgTOffset;
+    double r = fgVDrift*t + fgUDrift*t*t;
     return r;
   }
 
 };
+using SegmentHitCollection = std::vector<SegmentHit>;
 
 #endif

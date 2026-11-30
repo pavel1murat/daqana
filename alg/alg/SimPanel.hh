@@ -32,6 +32,7 @@ namespace mu2e {
       double  fX;
       double  fY;
       double  fDoca;                        // track to wire distance, for the hit straws
+      int     fDrs;                         // drift sign
       int     fHit;                         // 0: if no hit; 1: if there is a hit
       CLHEP::Hep3Vector fMid;               // wire midpoint in the tracker (DS) frame, as in a real ComboHit
     };
@@ -65,7 +66,7 @@ namespace mu2e {
     double fMinDyDx    = 0.;                // slopes with |dy/dx| <= fMinDyDx are excluded (rejection sampling)
     double fX0Mean     = 0.;                // mean X0 of the simulated segment (the line passes through (X0,Y0)), mm
     double fSigX0      = 0.;                // half-range of the uniform X0 variation, event to event, mm; 0: fixed X0
-    double fResolution = 0.;                // drift radius resolution (Gaussian), mm; 0: no smearing
+    double fHitSigmaR  = 0.;                // drift radius hitSigmaR (Gaussian), mm; 0: no smearing
 
     void   Seed(long Seed) { fRn3.SetSeed(Seed); }
                                             // smeared drift radius, truncated at 0

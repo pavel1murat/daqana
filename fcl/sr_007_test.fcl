@@ -24,8 +24,8 @@ process_name : @local::PROCESS_NAME
 
 physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
     tcCollTag       : "TimeCluster"
-    interactiveMode : 0
-    debugMode       : false ## true ##
+    interactiveMode : 1 ## 0
+    debugMode       : true ## false ## true ##
     debugBits       : [
                        "bit_09:1",
                        "bit_10:1",
@@ -43,6 +43,7 @@ physics.analyzers.ReadTrkSegments : {
     tsCollTag   : "PSegFinder"
     minPanel    : 180
     maxPanel    : 191
+    minSegNHits : 10
     debugMode   : false ## true ##
     debugBits   : [
                    # "bit_03:1"

@@ -37,7 +37,7 @@ physics.producers.SimHits : { @table::daqana.producers.SimHits
     minDyDx   : 0.39
     x0        : 0.
     sigX0     : 200
-    resolution: 0.2
+    hitSigmaR: 0.2
 }
 
 physics.producers.TimeCluster : { @table::CosmicReco.SimpleTimeCluster
