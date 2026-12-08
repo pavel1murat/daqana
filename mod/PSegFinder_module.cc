@@ -458,9 +458,6 @@ public:
 // tracker here is the aligned tracker
 //-----------------------------------------------------------------------------
     const mu2e::Panel* panel = &tracker_->getPlane(pln).getPanel(pnl);
-    CLHEP::Hep3Vector  udir  = panel->uDirection();
-    CLHEP::Hep3Vector  vdir  = panel->vDirection();
-    CLHEP::Hep3Vector  wdir  = panel->wDirection(); 
     
     // std::cout << std::format("udir: {:10.4f} {:10.4f} {:10.4f}\n",udir.x(),udir.y(),udir.z());
     // std::cout << std::format("vdir: {:10.4f} {:10.4f} {:10.4f}\n",vdir.x(),vdir.y(),vdir.z());
@@ -469,14 +466,19 @@ public:
     const mu2e::Straw& s0 = panel->getStraw(0);
     const mu2e::Straw& s1 = panel->getStraw(1);
 
-    double zmean = (s0.getMidPoint().z()+s1.getMidPoint().z())/2.;
+    // plot frame = frame of the segment fit (see TrkSegment::InitHits): panel-local coordinates
+    // with the centre of gravity subtracted (YMean, XMean); horizontal = local z - YMean, vertical = local y - XMean
+    auto toPlot = [&](const CLHEP::Hep3Vector& ds) {
+      CLHEP::Hep3Vector pl = panel->dsToPanel()*ds;
+      return std::pair<double,double>(pl.z()-seg->YMean(), pl.y()-seg->XMean());
+    };
 
-    // the viewport is centred on the panel: horizontal on the z centre (zmean), vertical on the
+    // the viewport is centred on the panel: horizontal on the z centre of the first two straws, vertical on the
     // middle of the straws in the radial direction; the range keeps the 100 x 400 shape
+    double hc = 0.5*(toPlot(s0.getMidPoint()).first+toPlot(s1.getMidPoint()).first);
     double xlo(1.e9), xhi(-1.e9);
     for (int i=0; i<96; i++) {
-      const CLHEP::Hep3Vector& p0 = panel->getStraw(i).getMidPoint();
-      double xs = p0.x()*vdir.x()+p0.y()*vdir.y();
+      double xs = toPlot(panel->getStraw(i).getMidPoint()).second;
       xlo = std::min(xlo,xs);
       xhi = std::max(xhi,xs);
     }
@@ -487,7 +489,7 @@ public:
     double padH  = gPad->GetWh()*gPad->GetAbsHNDC();
     double yhalf = 200.;
     double xhalf = yhalf*padW/padH;
-    gPad->Range(-xhalf,xc-yhalf,xhalf,xc+yhalf);
+    gPad->Range(hc-xhalf,xc-yhalf,hc+xhalf,xc+yhalf);
 
     // draw straws
     
@@ -496,13 +498,13 @@ public:
     for (int i=0; i<96; i++) {
       const mu2e::Straw&       str = panel->getStraw(i);
       const CLHEP::Hep3Vector& pos = str.getMidPoint();
-      double x = pos.x()*vdir.x()+pos.y()*vdir.y();
+      auto [h,v] = toPlot(pos);
       // double y = pos.x()*udir.x()+pos.y()*udir.y();
       //      std::cout << std::format("i,pos.wx,pos.wy,pos.z,x,y:{:2d} {:10.3f} {:10.3f} {:10.3f} {:10.3f} {:10.3f} {:8.3f}\n",
       // i,pos.x(),pos.y(),pos.z()-zmean,x,y,r);
 
       // TArc(x1,y1,radius): the circle of the straw, horizontal = z, vertical = radial coordinate
-      arc = new TArc(pos.z()-zmean,x,r);
+      arc = new TArc(h,v,r);
       arc->SetLineColor(1);
       arc->SetLineWidth(1);
       // a straw with a long-term or short-term status flag is filled with light gray
@@ -527,19 +529,19 @@ public:
 
       const mu2e::Straw& str = panel->getStraw(ch->strawId().straw());
       const CLHEP::Hep3Vector& pos = str.getMidPoint();
-      double x = pos.x()*vdir.x()+pos.y()*vdir.y();
+      auto [h,v] = toPlot(pos);
       double rdrift = std::clamp(seg->R(sgh),0.,r);
 
       // a hit before the fitted T0 has zero drift radius: an arc of zero radius is invisible,
       // so it is drawn as a marker at the wire
       if (rdrift <= 0.) {
-        TMarker* marker = new TMarker(pos.z()-zmean,x,20);
+        TMarker* marker = new TMarker(h,v,20);
         marker->SetMarkerColor(sgh->IsGood() ? kRed : kBlue);
         marker->SetMarkerSize(1.);
         marker->Draw();
       }
       else {
-        arc = new TArc(pos.z()-zmean,x,rdrift);
+        arc = new TArc(h,v,rdrift);
         arc->SetLineColor(sgh->IsGood() ? kRed : kBlue);
         arc->SetLineWidth(2);
         arc->SetFillStyle(0);
@@ -550,38 +552,19 @@ public:
 
     std::cout << std::format("plot_segment {}: drawn {} of {} hits\n",I,nDrawn,n_hits);
 
-    // the fitted segment: y = DyDx*x + Y0 in the panel frame (x radial, y along z); the plot frame
-    // (horizontal = z - zmean, vertical = radial position) differs from it by a constant offset,
-    // measured from the hits of the segment
+    // the fitted segment y = DyDx*x + Y0 is drawn directly in the plot frame, which is the fit frame:
+    // vertical = x (local y), horizontal = y (local z)
 
     if (n_hits > 0) {
-      // the local z axis of the panel is wDirection(): it points along -z for the panels of the
-      // other z-side, which inverts the slope of the local fit; the local y is along vdir
-      double sz = (panel->wDirection().z() < 0.) ? -1. : 1.;
-
-      double xmin(1.e9), xmax(-1.e9), dh(0.), dv(0.);
-      int nCombo(0);
+      double xmin(1.e9), xmax(-1.e9);
       for (int ih=0; ih<nstraws; ih++) {
         const SegmentHit* sgh = seg->Hit(ih);
-        if (sgh->fComboHit != nullptr) {
-          CLHEP::Hep3Vector ds = sgh->fComboHit->posCLHEP();
-          dh += (ds.z()-zmean) - sz*sgh->wy;
-          dv += (ds.x()*vdir.x()+ds.y()*vdir.y()) - sgh->wx;
-          nCombo += 1;
-        }
         xmin = std::min(xmin,sgh->wx);
         xmax = std::max(xmax,sgh->wx);
       }
-      dh /= nCombo;
-      dv /= nCombo;
-//-----------------------------------------------------------------------------
-// segment fit parameters are defined in the segment "center of gravity" reference frame,
-// the segment is displayed in the reference frame of the panel, with "Y" = 0 at Z=(z_w0+z_w1)/2
-// account for that
-//-----------------------------------------------------------------------------
       double a = seg->DyDx();
       double b = seg->Y0(); //  -seg->YMean()+a*seg->XMean();
-      TLine* line = new TLine(sz*(a*xmin+b)+dh,xmin+dv,sz*(a*xmax+b)+dh,xmax+dv);
+      TLine* line = new TLine(a*xmin+b,xmin,a*xmax+b,xmax);
       line->SetLineColor(kGreen+2);
       line->SetLineWidth(2);
       line->Draw();
