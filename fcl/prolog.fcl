@@ -74,6 +74,7 @@ daqana : {
             maxDt         : 1000  ## ns
 
             minNTcHits       : 10
+            minNTcHitsPanel  : -1     ## off by default
             minNTcPlanes     : -1     ## when <= 0, has no effect
             maxNTcPlanes     : -1     ## when <= 0, has no effect
             minTcPlaneNumber : 1000  ## plane ID lower bound; active with maxTcPlaneNumber when min <= max

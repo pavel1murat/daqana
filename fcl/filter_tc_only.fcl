@@ -1,9 +1,9 @@
 # -*- mode:tcl -*-
 #------------------------------------------------------------------------------
 # filter_tc_only
-# r110: KPP_reco v1_4 + nearest match
+# r010: KPP_reco v1_4 + nearest match
 #
-# use: -c daqana/fcl/filter_tcl_only.fcl --calib-ver r110
+# use: -c daqana/fcl/filter_tcl_only.fcl --calib-ver r010
 #
 # p0 : ntupling only, assumes input being the reconstruction output
 # p1 : default reconstruction path
@@ -121,6 +121,7 @@ physics : {
             tcCollTag       : "TimeCluster"
             selectionType   : "tc_only"
             minNTcHits      : 10
+            minNTcHitsPanel : -1          ## 10
             minTcPlaneNumber: 18          ## station 15 TC only
             maxTcPlaneNumber: 23
             minNGoodTc      :  1

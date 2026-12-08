@@ -40,10 +40,11 @@ namespace mu2e {
 class ReadTrkSegments : public art::EDAnalyzer {
 public:
   enum {
-    kNEffHistSets = 100,
-    kNEvtHistSets = 100,
-    kNPnlHistSets = 216,
-    kNSegHistSets = 100,
+    kNEffHistSets  = 100,
+    kNEvtHistSets  = 100,
+    kNPnlHistSets  = 216,
+    kNSegHistSets  = 100,
+    kNSlotHistSets =  18,               // one per slot
   };
 
 //-----------------------------------------------------------------------------
@@ -90,18 +91,25 @@ public:
     float x;
   };
 
+  struct SlotPar_t {
+    float x;
+  };
+
 //-----------------------------------------------------------------------------
 // histogram records
 //-----------------------------------------------------------------------------
   struct EffHist_t {
-    TH1F* h_num  [216];                          // number of segments per event
-    TH1F* h_den  [216];                          // number of segments per event
+    TH1F* h_num  [216];                // number of segments per event
+    TH1F* h_den  [216];                // number of segments per event
     TH1F* h_r_num[216];
     TH1F* h_r_den[216];
   };
 
   struct EvtHist_t {
-    TH1F* h_nseg;                         // number of segments per event
+    TH1F* h_nseg;                    // number of segments per event
+    TH1F* h_nseg_close;              // number of close segments
+    TH1F* h_nts6;                     // number of segments per event
+    TH1F* h_nts6_close;               // number of segments per event
   };
 
   struct PnlHist_t {
@@ -119,18 +127,21 @@ public:
   struct SegHist_t {
     TH1F* h_nhits_all;                     // number of hits with a ComboHit per segment
     TH1F* h_chi2d_all;                     // chi2/dof per segment
-    // TH1F* h_nhits[216];                    // number of hits with a ComboHit per segment
-    // TH1F* h_chi2d[216];                    // chi2/dof per segment
     TH1F* h_dydx_all;
     TH1F* h_ddydx_all;
     TH1F* h_dt0_all;
   };
 
+  struct SlotHist_t {
+    TH1F* h_dt_seg[12][12];
+  };
+
   struct Hist_t {
-    EffHist_t* eff[kNEffHistSets];
-    EvtHist_t* evt[kNEvtHistSets];
-    PnlHist_t* pnl[216];
-    SegHist_t* seg[kNSegHistSets];
+    EffHist_t*  eff [kNEffHistSets];
+    EvtHist_t*  evt [kNEvtHistSets];
+    PnlHist_t*  pnl [216];
+    SegHist_t*  seg [kNSegHistSets];
+    SlotHist_t* slot[kNSlotHistSets];
   };
 //-----------------------------------------------------------------------------
 // other parameters
@@ -140,6 +151,10 @@ public:
   bool                        fHistogramsBooked;
 
   int                         fNTs;     // number of track segments
+  int                         fNTsClose;
+  int                         fNTs6;
+  int                         fNTs6Close;
+
   const ComboHitCollection*   fChColl;  // the ComboHits of the current event
   const TrkSegmentCollection* fSimTsColl; // simulated segment collection, if any
 
@@ -147,6 +162,8 @@ public:
   std::vector<SegPar_t>       fSegPar;  // segment parameters, one per segment of the current event
 
   std::vector<TrkSegment>     fListOfSegments;
+  std::vector<TrkSegment*>    fListOfTs6; // segments with Nhits>=6, not owned
+  
   const art::Event*           fEvent;
   const TrkSegment*           fSimTs;
 //-----------------------------------------------------------------------------
@@ -167,16 +184,18 @@ public:
 
   art::InputTag comboHitTagOf(art::ValidHandle<TrkSegmentCollection> const& SegH, art::Event const& Event) const;
 
-  void book_eff_histograms(EffHist_t* Hist, int RunNumber, art::TFileDirectory* Dir);
-  void book_evt_histograms(EvtHist_t* Hist, int RunNumber, art::TFileDirectory* Dir);
-  void book_pnl_histograms(PnlHist_t* Hist, int RunNumber, art::TFileDirectory* Dir);
-  void book_seg_histograms(SegHist_t* Hist, int RunNumber, art::TFileDirectory* Dir);
-  void book_histograms(int RunNumber);
+  void book_eff_histograms (EffHist_t*  Hist, int RunNumber, art::TFileDirectory* Dir);
+  void book_evt_histograms (EvtHist_t*  Hist, int RunNumber, art::TFileDirectory* Dir);
+  void book_pnl_histograms (PnlHist_t*  Hist, int RunNumber, art::TFileDirectory* Dir);
+  void book_seg_histograms (SegHist_t*  Hist, int RunNumber, art::TFileDirectory* Dir);
+  void book_slot_histograms(SlotHist_t* Hist, int RunNumber, art::TFileDirectory* Dir);
+  void book_histograms     (int RunNumber);
 
-  void fill_eff_histograms(EffHist_t* Hist, SegmentHit* Hit, EffPar_t* EffP);
-  void fill_evt_histograms(EvtHist_t* Hist, EvtPar_t* EvtP);
-  void fill_pnl_histograms(PnlHist_t* Hist, const SegmentHit* Hit, HitPar_t* HitP);
-  void fill_seg_histograms(SegHist_t* Hist, const TrkSegment* Seg, SegPar_t* SegP);
+  void fill_eff_histograms (EffHist_t*  Hist, SegmentHit* Hit, EffPar_t* EffP);
+  void fill_evt_histograms (EvtHist_t*  Hist, EvtPar_t* EvtP);
+  void fill_pnl_histograms (PnlHist_t*  Hist, const SegmentHit* Hit, HitPar_t*  HitP);
+  void fill_seg_histograms (SegHist_t*  Hist, const TrkSegment* Seg, SegPar_t*  SegP);
+  void fill_slot_histograms(SlotHist_t* Hist, const TrkSegment* Seg, SlotPar_t* SlotP);
   void fill_histograms();
 
   void print(int DebugBit);
@@ -249,7 +268,10 @@ void ReadTrkSegments::book_eff_histograms(EffHist_t* Hist, int RunNumber, art::T
 
 //-----------------------------------------------------------------------------
 void ReadTrkSegments::book_evt_histograms(EvtHist_t* Hist, int RunNumber, art::TFileDirectory* Dir) {
-  Hist->h_nseg = Dir->make<TH1F>("nseg","number of segments per event",100,0,100);
+  Hist->h_nseg       = Dir->make<TH1F>("nseg","N segments per event",20,0,20);
+  Hist->h_nseg_close = Dir->make<TH1F>("nseg_close","N segments close in time",20,0,20);
+  Hist->h_nts6       = Dir->make<TH1F>("nts6","N segments Nh>=6"    ,20,0,20);
+  Hist->h_nts6_close = Dir->make<TH1F>("nts6_close","N segments Nh>=6 close in time",20,0,20);
 }
 
 //-----------------------------------------------------------------------------
@@ -308,7 +330,21 @@ void ReadTrkSegments::book_seg_histograms(SegHist_t* Hist, int RunNumber, art::T
   Hist->h_dydx_all  = Dir->make<TH1F>("dydx_all" ,"dy/dx in the fit system, all panels"           ,500,-0.25,0.25);
   Hist->h_ddydx_all = Dir->make<TH1F>("ddydx_all","dy/dx-dy/dx(sim) in the fit system, all panels",500,-0.1,0.1);
   Hist->h_dt0_all   = Dir->make<TH1F>("dt0_all"  ,"T0-T0(sim) in the fit system, all panels"      ,200,-10,10);
+}
 
+//-----------------------------------------------------------------------------
+void ReadTrkSegments::book_slot_histograms(SlotHist_t* Hist, int RunNumber, art::TFileDirectory* Dir) {
+  std::string name, title;
+
+  for (int i1=0; i1<11; i1++) {
+    for (int i2=i1+1; i2<12; i2++) {
+      // dt_seg_i2i1 = t(i2)-t(i1)
+      name  = std::format("dt_seg_{:02d}{:02d}",i2,i1);
+      title = std::format("dt = T({:02d})-T({:02d})",i2,i1);
+      TH1F* h = Dir->make<TH1F>(name.data(),title.data(),250,-25,25);
+      Hist->h_dt_seg[i2][i1] = h;
+    }
+  }
 }
 
 //-----------------------------------------------------------------------------
@@ -396,6 +432,19 @@ void ReadTrkSegments::book_histograms(int RunNumber) {
       book_seg_histograms(fHist->seg[i],RunNumber,&dir);
     }
   }
+//-----------------------------------------------------------------------------
+// book slot histograms
+//-----------------------------------------------------------------------------
+  int book_slot_histset[kNSlotHistSets];
+  for (int i=0; i<kNSlotHistSets; i++) book_slot_histset[i] = 1;
+
+  for (int i=0; i<kNSlotHistSets; i++) {
+    if (book_slot_histset[i] != 0) {
+      art::TFileDirectory dir = tfs->mkdir(std::format("slot_{}",i));
+      fHist->slot[i] = new SlotHist_t;
+      book_slot_histograms(fHist->slot[i],RunNumber,&dir);
+    }
+  }
 }
 
 //-----------------------------------------------------------------------------
@@ -438,6 +487,9 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
 //-----------------------------------------------------------------------------
   void ReadTrkSegments::fill_evt_histograms(EvtHist_t* Hist, EvtPar_t* EvtP) {
   Hist->h_nseg->Fill(EvtP->nseg);
+  Hist->h_nseg_close->Fill(fNTsClose);
+  Hist->h_nts6->Fill(fNTs6);
+  Hist->h_nts6_close->Fill(fNTs6Close);
 }
 
 //-----------------------------------------------------------------------------
@@ -496,11 +548,6 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
       Hist->h_ddydx_all->Fill(ddydx);
       Hist->h_dt0_all->Fill(dt0);
     }
-    
-    // int p216 = Seg->Plane()*6+Seg->Panel();
-    
-    // Hist->h_nhits[p216]->Fill(Seg->NHitsWithComboHit());
-    // Hist->h_chi2d[p216]->Fill(Seg->Chi2Dof());
   }
 
 //-----------------------------------------------------------------------------
@@ -583,6 +630,43 @@ void ReadTrkSegments::fill_histograms() {
       }
     }
   }
+  
+//-----------------------------------------------------------------------------
+// two-segment histograms, for delta(T) use all reasonable ones
+//-----------------------------------------------------------------------------
+  for (int is1=0; is1<fNTs-1; ++is1) {
+    TrkSegment const* seg1 = &fListOfSegments[is1];
+    if (seg1->Chi2Dof()           > 10) continue;
+    // skip vertical segments
+    if (fabs(seg1->Ny()) < 0.01) continue;
+
+    int plane1 = seg1->Plane();
+    int slot1  = plane1 / 2;
+    int p12_1  = seg1->Panel() + (plane1 % 2)*6;
+    
+    for (int is2=is1+1; is2<fNTs; ++is2) {
+      TrkSegment const* seg2 = &fListOfSegments[is2];
+      if (seg2->Chi2Dof()           > 10) continue;
+      // skip vertical segments
+      if (fabs(seg2->Ny()) < 0.01) continue;
+
+      int plane2 = seg2->Plane();
+      int slot2  = plane2 / 2;
+      int p12_2  = seg2->Panel() + (plane2 % 2)*6;
+      // so far, only within one station
+      if (slot2 != slot1)  continue;
+      float dt = seg2->T0()-seg1->T0();
+      if (fabs(dt) > 50) continue;
+      
+      if (p12_2 > p12_1) {
+        fHist->slot[slot2]->h_dt_seg[p12_2][p12_1]->Fill(dt);
+      }
+      else if (p12_2 < p12_1) {
+        fHist->slot[slot2]->h_dt_seg[p12_1][p12_2]->Fill(-dt);
+      }
+    }
+  }
+ 
 }
 
 //-----------------------------------------------------------------------------
@@ -609,26 +693,66 @@ void ReadTrkSegments::analyze(art::Event const& event) {
   //                          event.event(),event.run(),event.subRun(),segH->size());
 
   fListOfSegments.clear();
-  for (size_t i=0; i<segH->size(); ++i) {
+  fNTs    = segH->size();
+  for (int i=0; i<fNTs; ++i) {
     TrkSegment seg = segH->at(i);
     seg.setComboHits(chH.product());
     fListOfSegments.push_back(seg);
   }
-
-  //  fTsColl = segH.product();
-
+//-----------------------------------------------------------------------------
+// find close in time 6 hit segments - brute force
+//-----------------------------------------------------------------------------
+  std::vector<int> n_ts_close(fNTs,0);
+  fNTsClose = 0;
+  for (int i1=0; i1<fNTs-1; i1++) {
+    TrkSegment* s1 = &fListOfSegments.at(i1);
+    for (int i2=i1+1; i2<fNTs; i2++) {
+      TrkSegment* s2 = &fListOfSegments.at(i2);
+      float dt = s1->T0()-s2->T0();
+      if (fabs(dt) < 25) {
+        n_ts_close[i1]++;
+        if (n_ts_close[i1] > fNTsClose) fNTsClose = n_ts_close[i1];
+      }
+    }
+  }
+//-----------------------------------------------------------------------------
+// identify segments with N(hits) >= 6
+//-----------------------------------------------------------------------------
+  fListOfTs6.clear();
+  for (int i=0; i<fNTs; i++) {
+    TrkSegment* seg = &fListOfSegments.at(i);
+    if (seg->NHitsWithComboHit() < 6) continue;
+    fListOfTs6.push_back(seg);
+  }
+  fNTs6 = fListOfTs6.size();
+//-----------------------------------------------------------------------------
+// find close in time 6 hit segments - brute force
+//-----------------------------------------------------------------------------
+  std::vector<int> n_ts6_close(fNTs6,0);
+  fNTs6Close = 0;
+  for (int i1=0; i1<fNTs6-1; i1++) {
+    TrkSegment* s1 = fListOfTs6.at(i1);
+    for (int i2=i1+1; i2<fNTs6; i2++) {
+      TrkSegment* s2 = fListOfTs6.at(i2);
+      float dt = s1->T0()-s2->T0();
+      if (fabs(dt) < 25) {
+        n_ts6_close[i1]++;
+        if (n_ts6_close[i1] > fNTs6Close) fNTs6Close = n_ts6_close[i1];
+      }
+    }
+  }
+  
   if (fDebugMode and (debugBit_[3] == 1)) {
     print(3);
   }
   
-  fNTs    = segH->size();
   fChColl = chH.product();
 
   fEvtPar.resize(1);
   fSegPar.resize(fNTs);
 
   if (fDebugMode and debugBit_[4]) {
-    std::cout << std::format("[ReadTrkSegments] event {} run {} nsegments {}\n", event.event(), event.run(), fListOfSegments.size());
+    std::cout << std::format("[ReadTrkSegments] event {} run {} nsegments {}\n", event.event(), event.run(), fNTs);
   }
   fill_histograms();
 }

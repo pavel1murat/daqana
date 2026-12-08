@@ -27,9 +27,9 @@ physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
     interactiveMode : 1
     debugMode       : true ## true ## false ## true ##
     debugBits       : [
-                       "bit_09:1",
-                       "bit_10:1",
-                       "bit_11:1"
+                       # "bit_09:1",
+                       "bit_10:1"
+                       #, "bit_11:1"
                       ]
 #------------------------------------------------------------------------------
 # default : 66 un/ns

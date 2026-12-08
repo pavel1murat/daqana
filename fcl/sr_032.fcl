@@ -16,7 +16,7 @@ END_PROLOG
 #------------------------------------------------------------------------------
 # services.DbService and services.ProditionsService
 #------------------------------------------------------------------------------
-#include "rundb/latest/calibration_set_v132.fcl"
+#include "rundb/latest/calibration_set_v032.fcl"
 
 process_name : @local::PROCESS_NAME
 
@@ -43,8 +43,8 @@ physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
 
 physics.analyzers.ReadTrkSegments : { @table::daqana.analyzers.ReadTrkSegments
     tsCollTag   : "PSegFinder"
-    minPanel    : 180
-    maxPanel    : 191
+    minPanel    : 0    ## 180
+    maxPanel    : 215  ## 191
     minSegNHits : 10
     debugMode   : false ## true ##
     debugBits   : [
@@ -67,7 +67,7 @@ physics.path_t0 : [ # EventIDFilter,
 
 physics.path_e0 : [ ReadTrkSegments ]                  ## [defaultOutput]/[]
 #------------------------------------------------------------------------------
-services.TFileService.fileName         : "hst.mu2e.kpp00s003r109n000.sr_020.125470_000001.root"   ## "/dev/null" ##
+services.TFileService.fileName         : "hst.mu2e.kpp00s003r109n000.sr_034.125470_000001.root"   ## "/dev/null" ##
 
 services.message.destinations.log.categories.ArtReport.reportEvery : 1
 services.message.destinations.log.categories.ArtReport.limit       : 1000

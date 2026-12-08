@@ -56,7 +56,8 @@ namespace mu2e {
       fhicl::Atom<unsigned>      minNGoodCrvc {Name("minNGoodCrvc" ), Comment("Minimum number of good CRVC")};
 
       // tracker time cluster (TC) selection
-      fhicl::Atom<unsigned>      minNTcHits   {Name("minNTcHits"   ), Comment("Minimum number of time cluster hits")};
+      fhicl::Atom<int>           minNTcHits   {Name("minNTcHits"   ), Comment("Minimum number of time cluster hits")};
+      fhicl::Atom<int>           minNTcHitsPanel{Name("minNTcHitsPanel"), Comment("Min N(TC hits) per plane")};
       fhicl::Atom<int>           minNTcPlanes {Name("minNTcPlanes" ), Comment("if > 0, minimum number of planes")};
       fhicl::Atom<int>           maxNTcPlanes {Name("maxNTcPlanes" ), Comment("if > 0, maximum number of planes")};
       fhicl::Atom<int>           minTcPlaneNumber{Name("minTcPlaneNumber"), Comment("Minimum plane ID for time-cluster hits; used with maxTcPlaneNumber when min <= max")};
@@ -77,12 +78,18 @@ namespace mu2e {
 //-----------------------------------------------------------------------------
     // additional time cluster parameters
     struct TcPar_t {
-      int minTcPlaneNumber{1000};
-      int maxTcPlaneNumber{  -1};
+      int minPlaneNumber  {1000};
+      int maxPlaneNumber  {  -1};
+      int nPanels         {   0};
+      int nPlanes         {   0};
+      int maxHitsPerPlane {   0};
+      int maxHitsPerPanel {   0};
     };
 
     explicit DaqanaFilter(Parameters const& p);
 
+    void calculate_tc_parameters();
+    
     // std::string findComboHitCollTag(art::Event const& event, art::Handle<TimeClusterCollection> const& TcHandle);
     bool        filter             (art::Event& event) override;
     
@@ -93,7 +100,7 @@ namespace mu2e {
     bool filter_tc_only  (art::Event& event);
     bool filter_two_disks(art::Event& event);
 
-    bool tc_is_good(const TimeCluster& Tc);
+    bool tc_is_good(const TimeCluster& Tc, const TcPar_t* Tcp);
     
   private:
     art::InputTag calcCollTag_;
@@ -119,7 +126,8 @@ namespace mu2e {
     unsigned      minNTrkHits_;
     unsigned      minNTrk_    ;
 
-    unsigned      minNTcHits_ ;
+    int           minNTcHits_ ;
+    int           minNTcHitsPanel_;
     int           minNTcPlanes_;
     int           maxNTcPlanes_;
     int           minTcPlaneNumber_;
@@ -157,12 +165,13 @@ namespace mu2e {
     , minNTrkHits_ {p().minNTrkHits()}
     , minNTrk_     {p().minNTrk()}
       
-    , minNTcHits_  {p().minNTcHits()  }
-    , minNTcPlanes_   {p().minNTcPlanes()}
-    , maxNTcPlanes_   {p().maxNTcPlanes()}
+    , minNTcHits_      {p().minNTcHits()      }
+    , minNTcHitsPanel_ {p().minNTcHitsPanel() }
+    , minNTcPlanes_    {p().minNTcPlanes()    }
+    , maxNTcPlanes_    {p().maxNTcPlanes()    }
     , minTcPlaneNumber_{p().minTcPlaneNumber()}
     , maxTcPlaneNumber_{p().maxTcPlaneNumber()}
-    , minNGoodTc_     {p().minNGoodTc()  }
+    , minNGoodTc_      {p().minNGoodTc()      }
 
     , maxDt_{p().maxDt()}
 
@@ -260,35 +269,67 @@ namespace mu2e {
   }
 
 //-----------------------------------------------------------------------------
-  bool DaqanaFilter::tc_is_good(const TimeCluster& Tc) {
-    int nh_plane[36]{};                 // all elements initialized to zero
-    int n_tc_planes{0};
-    TcPar_t tc_par{1000, -1};
+  void DaqanaFilter::calculate_tc_parameters() {
 
-    unsigned tc_nhits = Tc.nhits();
-    for (size_t ih=0; ih<tc_nhits; ih++) {
-      StrawHitIndex hit_index   = Tc.hits().at(ih);
-      const mu2e::ComboHit* hit = &ch_coll_->at(hit_index);
-      int plane = hit->strawId().plane();
-      nh_plane[plane]++;
-      if (nh_plane[plane] == 1) {
-        n_tc_planes++;
+    tc_pars_.clear();
+    
+    for (auto const& tc : *tc_coll_) {
+      TcPar_t tcp;
+      
+      int     nh_plane[ 36]{};                 // all elements initialized to zero
+      int     nh_panel[216]{};                 // all elements initialized to zero
+      //      int     n_tc_planes{0};
+      
+      unsigned tc_nhits = tc.nhits();
+      for (size_t ih=0; ih<tc_nhits; ih++) {
+        StrawHitIndex hit_index   = tc.hits().at(ih);
+        const mu2e::ComboHit* hit = &ch_coll_->at(hit_index);
+        int plane = hit->strawId().plane();
+        int panel = hit->strawId().panel();
+        int p216  = plane*6+panel;
+        nh_plane[plane]++;
+        nh_panel[ p216]++;
+        if (nh_panel[p216] == 1) {
+          // new panel, could be also a new plane
+          tcp.nPanels++;
+          if (nh_plane[plane] == 1) {
+            tcp.nPlanes++;
+          }
+        }
+        
+        if (nh_panel[p216] > tcp.maxHitsPerPanel) {
+          tcp.maxHitsPerPanel = nh_panel[p216];
+        }
+      
+        if (nh_plane[plane] > tcp.maxHitsPerPlane) {
+          tcp.maxHitsPerPlane = nh_plane[plane];
+        }
+      
+        if (plane < tcp.minPlaneNumber) {
+          tcp.minPlaneNumber = plane;
+        }
+        if (plane > tcp.maxPlaneNumber) {
+          tcp.maxPlaneNumber = plane;
+        }
       }
-      if (plane < tc_par.minTcPlaneNumber) {
-        tc_par.minTcPlaneNumber = plane;
-      }
-      if (plane > tc_par.maxTcPlaneNumber) {
-        tc_par.maxTcPlaneNumber = plane;
-      }
+      tc_pars_.emplace_back(tcp);
     }
-    tc_pars_.push_back(tc_par);
+  }
+
+//-----------------------------------------------------------------------------
+  bool DaqanaFilter::tc_is_good(const TimeCluster& Tc, const TcPar_t* Tcp) {
+
+    int tc_nhits = Tc.nhits();
 
     if (tc_nhits < minNTcHits_) return false;
-    if ((minNTcPlanes_ > 0) and (n_tc_planes < minNTcPlanes_)) return false;
-    if ((maxNTcPlanes_ > 0) and (n_tc_planes > maxNTcPlanes_)) return false;
+    // may require minimal number of hits per panel - need for alignment strips
+    if ((minNTcHitsPanel_ > 0) and (Tcp->maxHitsPerPanel < minNTcHitsPanel_)) return false;
+    if ((minNTcPlanes_    > 0) and (Tcp->nPlanes         < minNTcPlanes_   )) return false;
+    if ((maxNTcPlanes_    > 0) and (Tcp->nPlanes         > maxNTcPlanes_   )) return false;
+    // can select certain plane or a range of planes
     if ((minTcPlaneNumber_ <= maxTcPlaneNumber_) &&
-        (tc_par.minTcPlaneNumber < minTcPlaneNumber_ ||
-         tc_par.maxTcPlaneNumber > maxTcPlaneNumber_)) return false;
+        (Tcp->minPlaneNumber < minTcPlaneNumber_ ||
+         Tcp->maxPlaneNumber > maxTcPlaneNumber_)) return false;
 
     return true;
   }
@@ -303,12 +344,16 @@ namespace mu2e {
     ch_coll_   = event.getValidHandle<ComboHitCollection>(chCollTag_);
     tc_coll_   = event.getValidHandle<TimeClusterCollection>(tcCollTag_);
 
-
+    calculate_tc_parameters();
+    
     size_t n_good = 0;
-    for (auto const& tc : *tc_coll_) {
-      // these are combo hits
-      if (not tc_is_good(tc)) continue;
-
+    int    ntc    = tc_coll_->size();
+    
+    for (int i=0; i<ntc; i++) {
+      const TimeCluster& tc  = tc_coll_->at(i);
+      TcPar_t*           tcp = &tc_pars_[i];
+      if (not tc_is_good(tc,tcp))              continue;
+      // found good time cluster
       int n_good_calc = 0;
       for (auto const& calc: *calc_coll_) {
         if (calc.energyDep() > minCalcEnergy_) continue;
@@ -337,11 +382,11 @@ namespace mu2e {
   bool DaqanaFilter::filter_nch(art::Event& event) {
     bool passed  = false;
     
-    ch_coll_   = event.getValidHandle<ComboHitCollection>(chCollTag_);
+    ch_coll_ = event.getValidHandle<ComboHitCollection>(chCollTag_);
 
-    int nch = ch_coll_->size();
+    int nch  = ch_coll_->size();
 
-    passed = (nch >= minNCh_);
+    passed   = (nch >= minNCh_);
     
     return passed;
   }
@@ -355,11 +400,16 @@ namespace mu2e {
     crvc_coll_ = event.getValidHandle<CrvCoincidenceClusterCollection>(crvcCollTag_);
     tc_coll_   = event.getValidHandle<TimeClusterCollection>(tcCollTag_);
 
-    size_t n_good   = 0;
-    for (auto const& tc : *tc_coll_) {
-      // these are the combo hits
-      if (not tc_is_good(tc)) continue;
+    calculate_tc_parameters();
 
+    size_t n_good = 0;
+    int    ntc    = tc_coll_->size();
+    
+    for (int i=0; i<ntc; i++) {
+      const TimeCluster& tc  = tc_coll_->at(i);
+      TcPar_t*           tcp = &tc_pars_[i];
+      if (not tc_is_good(tc,tcp)) continue;
+      // found good time cluster
       size_t n_good_crvc = 0;
 
       for (auto const& crvc: *crvc_coll_) {
@@ -389,10 +439,18 @@ namespace mu2e {
     ch_coll_   = event.getValidHandle<ComboHitCollection>(chCollTag_);
     tc_coll_   = event.getValidHandle<TimeClusterCollection>(tcCollTag_);
 
+    calculate_tc_parameters();
+    
     size_t n_good_tc   = 0;
-    for (auto const& tc : *tc_coll_) {
-      if (not tc_is_good(tc)) continue;
-      n_good_tc++;
+
+    int ntc = tc_coll_->size();
+    for (int i=0; i<ntc; i++) {
+      const TimeCluster& tc = tc_coll_->at(i);
+      TcPar_t* tcp = &tc_pars_[i];
+      
+      if (tc_is_good(tc,tcp)) {
+        n_good_tc++;
+      }
     }
     
     passed = (n_good_tc >= minNGoodTc_);
@@ -401,10 +459,9 @@ namespace mu2e {
   }
   
 //-----------------------------------------------------------------------------
+// each filter reads the data it needs individually
+//-----------------------------------------------------------------------------
   bool DaqanaFilter::filter(art::Event& event) {
-    //    auto ks_coll   = event.getValidHandle<KalSeedCollection>(ksCollTag_);
-
-    //    size_t nTrk = 0;
 
     bool passed(false);
     
