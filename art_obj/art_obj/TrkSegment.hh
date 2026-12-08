@@ -101,11 +101,12 @@ public:
 
   int      Plane() const { return fPlane; }
   int      Panel() const { return fPanel; }
+  int      P216 () const { return 6*fPlane+fPanel; }
 //-----------------------------------------------------------------------------
 // the segment parameters need always to be redefined consistently
 //-----------------------------------------------------------------------------
                                         // line goes through (x0(), y0())
-  double   X0     () const { return    0;  }
+  double   X0     () const { return  0;        }
   double   Y0     () const { return  fPar.b;   }
   double   DyDx   () const { return  fPar.a;   }
   double   T0     () const { return  fPar.tau; }
@@ -115,6 +116,8 @@ public:
   double   Nuy    () const { return  fPar.nx;  }
   double   Chi2Dof() const { return  fPar.chi2dof;}
 
+  double   XMean  () const { return  fXMean; }
+  double   YMean  () const { return  fYMean; }
   double   t0_rec () const { return  fPar.tau+fTMean; }
   double   y0_rec () const { return  fYMean-fPar.a*fXMean+fPar.b; }
 //-----------------------------------------------------------------------------

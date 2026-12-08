@@ -35,8 +35,8 @@ physics.producers.SimHits : { @table::daqana.producers.SimHits
     panelMnID : 236
     beamMode  : 0
     dyDx0     : 0.0
-    maxDyDx   : 0.3    ## 0.42
-    minDyDx   : 0.1    ## 0.39
+    maxDyDx   : 0.15    ## 0.42
+    minDyDx   : 0.05    ## 0.39
     x0        : 0.
     sigX0     : 300
 #     resolution: 0.                  ## aim for perfection in this test, check of the fitter
@@ -59,11 +59,11 @@ physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
     chCollTag       : "SimHits"
     tcCollTag       : "TimeCluster"
     interactiveMode : 0 ## 1 ## 1
-    debugEvent      : "125470:0:24"
+    # debugEvent      : "125470:0:24"
     debugMode       : true ## false ## true ##
     debugBits       : [
                        ## "bit_09:1",
-                       "bit_10:1",
+                       ## "bit_10:1",
                        # "bit_11:1",
                        "bit_12:1"        ## events with segment chi2d > 10
                       ]

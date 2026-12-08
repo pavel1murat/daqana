@@ -37,7 +37,7 @@ physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
     fitType         : 2
     t2d_vDrift      : 72.e-3 ## 58.e-3
     t2d_timeOffset  : 0.0    ## 1.0    ##
-    t2d_uDrift      : -2.7e-4 ## 0.383
+    t2d_uDrift      : -2.6e-4 ## 0.383
     maxSignPasses   : 1
 }
 

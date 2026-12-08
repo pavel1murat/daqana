@@ -298,7 +298,11 @@ int TrkSegment::InitHits(int DoTransform) {
     std::cout << std::format("  i ChIndex      Xloc        Yloc         T\n");
     std::cout << std::format("-------------------------------------------\n");
   }
-
+//-----------------------------------------------------------------------------
+// to improve numerical accuracy, the fit is performed in the "center-of-gravity"
+// reference system of the segment candidate
+// therefore the segment parameters are defined in that reference frame
+//-----------------------------------------------------------------------------
   for (int i=0; i<nstraws; i++) {
     SegmentHit* sgh  = Hit(i);
     sgh->wx -= fXMean;

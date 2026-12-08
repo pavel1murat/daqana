@@ -454,11 +454,13 @@ public:
     canvas->cd();
     gPad->SetFixedAspectRatio(kTRUE);
     gPad->SetMargin(0.,0.,0.,0.);     // the range maps to the whole pad
-
+//-----------------------------------------------------------------------------
+// tracker here is the aligned tracker
+//-----------------------------------------------------------------------------
     const mu2e::Panel* panel = &tracker_->getPlane(pln).getPanel(pnl);
-    CLHEP::Hep3Vector udir = panel->uDirection();
-    CLHEP::Hep3Vector vdir = panel->vDirection();
-    CLHEP::Hep3Vector wdir = panel->wDirection(); 
+    CLHEP::Hep3Vector  udir  = panel->uDirection();
+    CLHEP::Hep3Vector  vdir  = panel->vDirection();
+    CLHEP::Hep3Vector  wdir  = panel->wDirection(); 
     
     // std::cout << std::format("udir: {:10.4f} {:10.4f} {:10.4f}\n",udir.x(),udir.y(),udir.z());
     // std::cout << std::format("vdir: {:10.4f} {:10.4f} {:10.4f}\n",vdir.x(),vdir.y(),vdir.z());
@@ -492,7 +494,7 @@ public:
     double r     = tracker_->strawProperties()._strawOuterRadius;
     
     for (int i=0; i<96; i++) {
-      const mu2e::Straw& str = panel->getStraw(i);
+      const mu2e::Straw&       str = panel->getStraw(i);
       const CLHEP::Hep3Vector& pos = str.getMidPoint();
       double x = pos.x()*vdir.x()+pos.y()*vdir.y();
       // double y = pos.x()*udir.x()+pos.y()*udir.y();
@@ -572,9 +574,13 @@ public:
       }
       dh /= nCombo;
       dv /= nCombo;
-
+//-----------------------------------------------------------------------------
+// segment fit parameters are defined in the segment "center of gravity" reference frame,
+// the segment is displayed in the reference frame of the panel, with "Y" = 0 at Z=(z_w0+z_w1)/2
+// account for that
+//-----------------------------------------------------------------------------
       double a = seg->DyDx();
-      double b = seg->Y0();
+      double b = seg->Y0(); //  -seg->YMean()+a*seg->XMean();
       TLine* line = new TLine(sz*(a*xmin+b)+dh,xmin+dv,sz*(a*xmax+b)+dh,xmax+dv);
       line->SetLineColor(kGreen+2);
       line->SetLineWidth(2);

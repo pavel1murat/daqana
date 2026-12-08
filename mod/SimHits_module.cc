@@ -72,7 +72,7 @@ private:
 
   ProditionsHandle<TrackerPanelMap> fTpmHandle;
   ProditionsHandle<Tracker>         fAlignedTracker;   // same (aligned) geometry as used by PSegFinder
-  SimPanel            fSim;
+  SimPanel                          fSim;
   
 };
 
@@ -99,6 +99,7 @@ SimHits::SimHits(Parameters const& config) : art::EDProducer(config) {
 
   produces<mu2e::ComboHitCollection>();
   produces<TrkSegmentCollection>();
+  produces<SegmentHitCollection>();
 }
 
 //-----------------------------------------------------------------------------

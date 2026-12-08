@@ -1,6 +1,9 @@
 # -*- mode:tcl -*-
 #------------------------------------------------------------------------------
-# make_det_001: ALL TRACKER HITS
+# filter_tc_only
+# r110: KPP_reco v1_4 + nearest match
+#
+# use: -c daqana/fcl/filter_tcl_only.fcl --calib-ver r110
 #
 # p0 : ntupling only, assumes input being the reconstruction output
 # p1 : default reconstruction path
@@ -8,7 +11,6 @@
 # p3 : path to debug the TPR and CPR reconstruction paths separately
 # p4 : read, reconstruct, run event display : MuHitDisplayDeMHDar
 #
-# 2026-10-05 PM: data and MC geometries for the moment are different
 #------------------------------------------------------------------------------
 BEGIN_PROLOG
   bgHitFiles                  : @nil
@@ -23,7 +25,7 @@ END_PROLOG
 #------------------------------------------------------------------------------
 # services.DbService and services.ProditionsService
 #------------------------------------------------------------------------------
-#include "rundb/latest/calibration_set_v109.fcl"
+#include "rundb/latest/calibration_set_v110.fcl"
 
 process_name : @local::PROCESS_NAME
 
@@ -119,8 +121,8 @@ physics : {
             tcCollTag       : "TimeCluster"
             selectionType   : "tc_only"
             minNTcHits      : 10
-            minTcPlaneNumber: 30           ## station 15 TC only
-            maxTcPlaneNumber: 31
+            minTcPlaneNumber: 18          ## station 15 TC only
+            maxTcPlaneNumber: 23
             minNGoodTc      :  1
         }
     }

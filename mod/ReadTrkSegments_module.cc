@@ -111,13 +111,16 @@ public:
     TH2F* h_dr_vs_doca;                   // drift vel
     TH2F* h_udr_vs_doca;                  // drift vel
     TH1F* h_occup;
+    TH1F* h_seg_nhits;
+    TH1F* h_seg_chi2d;
+    TH1F* h_seg_dydx;
   };
 
   struct SegHist_t {
     TH1F* h_nhits_all;                     // number of hits with a ComboHit per segment
     TH1F* h_chi2d_all;                     // chi2/dof per segment
-    TH1F* h_nhits[216];                    // number of hits with a ComboHit per segment
-    TH1F* h_chi2d[216];                    // chi2/dof per segment
+    // TH1F* h_nhits[216];                    // number of hits with a ComboHit per segment
+    // TH1F* h_chi2d[216];                    // chi2/dof per segment
     TH1F* h_dydx_all;
     TH1F* h_ddydx_all;
     TH1F* h_dt0_all;
@@ -282,6 +285,18 @@ void ReadTrkSegments::book_pnl_histograms(PnlHist_t* Hist, int RunNumber, art::T
   name   = std::format("occup");
   title  = std::format("panel occupancy");
   Hist->h_occup = Dir->make<TH1F>(name.data(),title.data(),96,0,96);
+  
+  name  = std::format("seg_nhits");
+  title = std::format("segment nhits");
+  Hist->h_seg_nhits = Dir->make<TH1F>(name.data(),title.data(),60,0,60);
+
+  name  = std::format("seg_chi2d");
+  title = std::format("segment chi2d panel");
+  Hist->h_seg_chi2d = Dir->make<TH1F>(name.data(),title.data(),100,0,50);
+
+  name  = std::format("seg_dydx");
+  title = std::format("segment dydx panel");
+  Hist->h_seg_dydx = Dir->make<TH1F>(name.data(),title.data(),100,-0.5,0.5);
 }
 
 //-----------------------------------------------------------------------------
@@ -294,14 +309,6 @@ void ReadTrkSegments::book_seg_histograms(SegHist_t* Hist, int RunNumber, art::T
   Hist->h_ddydx_all = Dir->make<TH1F>("ddydx_all","dy/dx-dy/dx(sim) in the fit system, all panels",500,-0.1,0.1);
   Hist->h_dt0_all   = Dir->make<TH1F>("dt0_all"  ,"T0-T0(sim) in the fit system, all panels"      ,200,-10,10);
 
-  for (int i=0; i<216; i++) {
-    name  = std::format("nhits_{:03d}",i);
-    title = std::format("nhits panel:{:03d}",i);
-    Hist->h_nhits[i] = Dir->make<TH1F>(name.data(),title.data(),60,0,60);
-    name  = std::format("chi2d_{:03d}",i);
-    title = std::format("segment chi2d panel:{:03d}",i);
-    Hist->h_chi2d[i] = Dir->make<TH1F>(name.data(),title.data(),100,0,50);
-  }
 }
 
 //-----------------------------------------------------------------------------
@@ -380,6 +387,7 @@ void ReadTrkSegments::book_histograms(int RunNumber) {
 
   book_seg_histset[0] = 1;              // all segments
   book_seg_histset[1] = 1;              // nhits > 10
+  book_seg_histset[2] = 1;              // nhits > 15
 
   for (int i=0; i<kNSegHistSets; i++) {
     if (book_seg_histset[i] != 0) {
@@ -432,6 +440,8 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
   Hist->h_nseg->Fill(EvtP->nseg);
 }
 
+//-----------------------------------------------------------------------------
+// use only segments with N>=10 hits here
 //-----------------------------------------------------------------------------
   void ReadTrkSegments::fill_pnl_histograms(PnlHist_t* Hist, const SegmentHit* Hit, HitPar_t* HitP) {
     int is = Hit->Straw();
@@ -487,10 +497,10 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
       Hist->h_dt0_all->Fill(dt0);
     }
     
-    int p216 = Seg->Plane()*6+Seg->Panel();
+    // int p216 = Seg->Plane()*6+Seg->Panel();
     
-    Hist->h_nhits[p216]->Fill(Seg->NHitsWithComboHit());
-    Hist->h_chi2d[p216]->Fill(Seg->Chi2Dof());
+    // Hist->h_nhits[p216]->Fill(Seg->NHitsWithComboHit());
+    // Hist->h_chi2d[p216]->Fill(Seg->Chi2Dof());
   }
 
 //-----------------------------------------------------------------------------
@@ -502,10 +512,17 @@ void ReadTrkSegments::fill_histograms() {
   for (int is=0; is<fNTs; ++is) {
     TrkSegment const* seg = &fListOfSegments.at(is);
     SegPar_t* segp = &fSegPar[is];
+    int p216 = seg->P216();
     fill_seg_histograms(fHist->seg[0],seg,segp);
     int nh = seg->NHitsWithComboHit();
     if (nh >= 10) {
       fill_seg_histograms(fHist->seg[1],seg,segp);
+      fHist->pnl[p216]->h_seg_nhits->Fill(seg->NHitsWithComboHit());
+      fHist->pnl[p216]->h_seg_chi2d->Fill(seg->Chi2Dof());
+      fHist->pnl[p216]->h_seg_dydx->Fill(seg->DyDx());
+    }
+    else if (nh >= 15) {
+      fill_seg_histograms(fHist->seg[2],seg,segp);
     }
   }
 //-----------------------------------------------------------------------------
@@ -517,6 +534,9 @@ void ReadTrkSegments::fill_histograms() {
     TrkSegment const* seg = &fListOfSegments[is];
     //    if (seg->NHitsWithComboHit() < 10) continue;
     if (seg->NHitsWithComboHit() < fMinSegNHits) continue;
+//-----------------------------------------------------------------------------
+// use only segments with sufficient number of hits (default: 10) 
+//-----------------------------------------------------------------------------
     if (fDebugMode and debugBit_[4]) {
       std::cout << std::format("[ReadTrkSegments] segment index:{} nhits:{}\n", is, seg->NHitsWithComboHit());
     }

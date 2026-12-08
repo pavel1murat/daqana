@@ -59,12 +59,15 @@ class SubmitJob:
         parser.add_argument('-f','--files'      , default=None,           help="range N1-N2 of files in the input list to process (1-based, inclusive)")
         parser.add_argument('--nskip'           , type=int, default=None, help="unused")
         parser.add_argument('--odsid'           , default=None,           help="output dataset ID")
-        parser.add_argument('-r', '--run', type=int, default=None,
-                            help="run number as in the input file names, e.g. 125472")
+        parser.add_argument('-r', '--run', default=None,
+                            help="run number or inclusive run range as in input file names, e.g. 125472 or 125470-125575")
         parser.add_argument('-s','--source'     , default=None,           help="input file, as in art")
         parser.add_argument('-S','--Source'     , default=None,           help="input file list, as in art")
 
         args = parser.parse_args()
+        args.run_end = None
+        if args.run is not None:
+            args.run, args.run_end = self.parse_run_spec(args.run)
 
         logger.info(f'args.idsid      = {args.idsid}'        )
         logger.info(f'args.diag_level = {args.diag_level}'   )
@@ -153,6 +156,12 @@ class SubmitJob:
 #------------------------------------------------------------------------------
         self.run_shell(f'{overrides} > {q(job_fcl)}')
         self.add_fcl_stub_to_hist_file(job_fcl, fcl_job_stub)
+        if (input_dsid):
+            self.override_output_dsid(job_fcl, input_dsid)
+        if (args.run is not None):
+            # For a run range, args.run is its low endpoint; for a single run,
+            # it is that run. In both cases output files use this run number.
+            self.override_output_run(job_fcl, args.run)
         with open(job_fcl, 'a', encoding="utf-8") as f:
             f.write('#----------------------------------------------------------------------\n')
             f.write('#  overrides by submit_mu2e_job.py\n')
@@ -194,6 +203,9 @@ class SubmitJob:
             with open(job_fcl, encoding="utf-8") as f:
                 log.write(f.read())
             log.write('---------------------------------------\n')
+            # Read the generated job FCL so --calib-ver (and other overrides)
+            # are reflected in the calibration include pasted into the log.
+            self.write_calibration_includes(log, job_fcl)
             if (file_list is not None):
                 log.write('input file list:\n' + file_list)
                 log.write('---------------------------------------\n')
@@ -219,15 +231,136 @@ class SubmitJob:
             filename = match.group(2)
             if (not filename or filename == '/dev/null'):
                 return match.group(0)
-            stem, extension = os.path.splitext(filename)
-            if (stem.endswith('.' + fcl_stub)):
+
+            # Mu2e file names have six dot-separated fields:
+            # type.user.dsid.job.run_subrun.format.  The FCL basename
+            # replaces the job (fourth) field.
+            fields = filename.split('.')
+            if (len(fields) != 6):
+                logger.warning(
+                    f'TFileService.fileName is not a six-field Mu2e name; '
+                    f'leaving unchanged: {filename}')
                 return match.group(0)
-            return match.group(1) + stem + '.' + fcl_stub + extension + match.group(3)
+
+            fields[3] = fcl_stub
+            updated = '.'.join(fields)
+            return match.group(1) + updated + match.group(3)
 
         text, count = pattern.subn(add_stub, text)
         if (count):
             with open(fcl_path, 'w', encoding="utf-8") as f:
                 f.write(text)
+
+    def override_output_dsid(self, fcl_path, input_dsid):
+        """Set the dataset-ID (third dot-separated field) on output filenames."""
+        # These cover TFileService histograms, THistModule ntuples, and art
+        # RootOutput files. Do not touch input source.fileNames or other FCL
+        # values that happen to look like filenames.
+        output_key = re.compile(
+            r'^(\s*(?:services\.TFileService\.fileName|'
+            r'[^#\n]*THistModule\.histFileName|'
+            r'outputs\.[\w.]+\.fileName)\s*:\s*")([^"]+)("[^\n]*)$',
+            re.MULTILINE)
+
+        def replace_dsid(match):
+            filename = match.group(2)
+            if filename == '/dev/null':
+                return match.group(0)
+
+            directory, basename = os.path.split(filename)
+            fields = basename.split('.')
+            if len(fields) != 6:
+                logger.warning(
+                    f'Output filename is not a six-field Mu2e name; '
+                    f'leaving unchanged: {filename}')
+                return match.group(0)
+
+            fields[2] = input_dsid
+            updated = os.path.join(directory, '.'.join(fields)) if directory else '.'.join(fields)
+            return match.group(1) + updated + match.group(3)
+
+        with open(fcl_path, encoding='utf-8') as f:
+            text = f.read()
+        updated_text, count = output_key.subn(replace_dsid, text)
+        if count:
+            with open(fcl_path, 'w', encoding='utf-8') as f:
+                f.write(updated_text)
+
+    def override_output_run(self, fcl_path, run_number):
+        """Set the run field on standard Mu2e output filenames."""
+        output_key = re.compile(
+            r'^(\s*(?:services\.TFileService\.fileName|'
+            r'[^#\n]*THistModule\.histFileName|'
+            r'outputs\.[\w.]+\.fileName)\s*:\s*")([^"]+)("[^\n]*)$',
+            re.MULTILINE)
+
+        def replace_run(match):
+            filename = match.group(2)
+            if filename == '/dev/null':
+                return match.group(0)
+
+            directory, basename = os.path.split(filename)
+            fields = basename.split('.')
+            if len(fields) != 6:
+                return match.group(0)
+            # Accept both concrete run/subrun values and art's run/subrun
+            # format tokens. In range mode, pin the output run to the low
+            # endpoint while retaining the subrun (or its format token).
+            run_subrun = re.fullmatch(r'(?:\d+|%0?\d*r)_(\d+|%0?\d*s)', fields[4])
+            if run_subrun is None:
+                return match.group(0)
+
+            fields[4] = f'{int(run_number):06d}_{run_subrun.group(1)}'
+            updated = os.path.join(directory, '.'.join(fields)) if directory else '.'.join(fields)
+            return match.group(1) + updated + match.group(3)
+
+        with open(fcl_path, encoding='utf-8') as f:
+            text = f.read()
+        updated_text, count = output_key.subn(replace_run, text)
+        if count:
+            with open(fcl_path, 'w', encoding='utf-8') as f:
+                f.write(updated_text)
+
+    def write_calibration_includes(self, log, input_fcl):
+        """Copy referenced latest calibration-set FCL files into the job log."""
+        with open(input_fcl, encoding="utf-8") as f:
+            text = f.read()
+
+        # Read the generated job FCL, not the template: --calib-ver rewrites
+        # the calibration-set basename (e.g. calibration_set_vXXX ->
+        # calibration_set_010), so the pasted file must match that override.
+        # Accept both legacy v-prefixed and numeric calibration versions.
+        # Ignore commented-out directives and search FHICL_FILE_PATH in order.
+        include_pattern = re.compile(
+            r"^\s*#include\s+[\"'](rundb/latest/calibration_set_(?:v)?[^\"']+\.fcl)[\"']",
+            re.MULTILINE)
+        include_paths = list(dict.fromkeys(include_pattern.findall(text)))
+        if not include_paths:
+            return
+
+        search_dirs = os.getenv('FHICL_FILE_PATH', '').split(os.pathsep)
+        # RUNDB_DIR is the parent of rundb/ in the submission script's
+        # calibration lookup, and may not be listed in FHICL_FILE_PATH.
+        rundb_dir = os.getenv('RUNDB_DIR')
+        if rundb_dir:
+            search_dirs.append(rundb_dir)
+
+        for include_path in include_paths:
+            found = next((os.path.join(directory, include_path)
+                          for directory in search_dirs
+                          if directory and os.path.isfile(os.path.join(directory, include_path))), None)
+            log.write(f'Included calibration FCL: {include_path}\n')
+            if found is None:
+                message = (f'Could not find {include_path} in FHICL_FILE_PATH '
+                           f'({os.getenv("FHICL_FILE_PATH", "")})')
+                logger.warning(message)
+                log.write(message + '\n')
+                log.write('---------------------------------------\n')
+                continue
+
+            with open(found, encoding="utf-8") as calibration:
+                log.write(calibration.read())
+            log.write('\n---------------------------------------\n')
 
     def is_empty_events_source(self, fcl_path):
         with open(fcl_path, encoding="utf-8") as f:
@@ -256,8 +389,8 @@ class SubmitJob:
                 sys.exit(1)
             input_dsid = dsid_from_file
             source_run = os.path.basename(args.source).split('.')[4].split('_')[0]
-            if (args.run is not None and source_run != str(run_number)):
-                logger.error(f'--run {args.run} does not match the run {source_run} of {args.source} is run {source_run}')
+            if (args.run is not None and not self.run_in_range(source_run, args.run, args.run_end)):
+                logger.error(f'--run {args.run} does not include the run {source_run} of {args.source}')
                 sys.exit(1)
             if (run_number is None):
                 run_number = source_run
@@ -270,7 +403,8 @@ class SubmitJob:
             with open(args.Source, encoding="utf-8") as f:
                 lines = [line for line in f.readlines() if not line.startswith('#')]   # '#' lines are comments
             if (args.run is not None):
-                lines = [line for line in lines if self.has_run(line, run_number)]
+                lines = [line for line in lines
+                         if self.has_run(line, run_number, args.run_end)]
             if (args.files):
                 # --files N1-N2: the files numbered N1..N2 among the selected files, counting from 1
                 first, last = self.parse_file_range(args.files)
@@ -295,6 +429,27 @@ class SubmitJob:
 #------------------------------------------------------------------------------
 # --files N1-N2: returns (N1, N2), 1-based inclusive
 #------------------------------------------------------------------------------
+    def parse_run_spec(self, text):
+        """Return (first, last) for a single run or an inclusive run range."""
+        match = re.fullmatch(r'\s*(\d+)(?:\s*-\s*(\d+))?\s*', text)
+        if match is None:
+            logger.error(f'--run {text}: expected a run number or inclusive range N1-N2')
+            sys.exit(1)
+
+        first = int(match.group(1))
+        last = int(match.group(2)) if match.group(2) else first
+        if last < first:
+            logger.error(f'--run {text}: range end must be >= range start')
+            sys.exit(1)
+        return first, last
+
+    def run_in_range(self, run, first, last):
+        """Whether a filename's run field falls within an inclusive range."""
+        try:
+            return first <= int(run) <= last
+        except (TypeError, ValueError):
+            return False
+
     def parse_file_range(self,text):
         m = re.fullmatch(r'\s*(\d+)\s*-\s*(\d+)\s*', text)
         if (m is None or int(m.group(1)) < 1 or int(m.group(2)) < int(m.group(1))):
@@ -325,11 +480,14 @@ class SubmitJob:
 # field 4 (0-based) of the dot-separated name contains run_subrun.
 # --run is compared to the run field of the name as is.
 #------------------------------------------------------------------------------
-    def has_run(self,path,run_number):
+    def has_run(self,path,run_number,run_end=None):
         fields = os.path.basename(path.strip()).split('.')
         if len(fields) <= 4 or '_' not in fields[4]:
             return False
-        return fields[4].split('_', 1)[0] == str(run_number)
+        run = fields[4].split('_', 1)[0]
+        if run_end is None:
+            return run == str(run_number)
+        return self.run_in_range(run, run_number, run_end)
 
 #------------------------------------------------------------------------------
 # list the raw data files of the run
@@ -342,11 +500,13 @@ class SubmitJob:
             sys.exit(1)
 
         files = sorted(f for f in glob.glob(os.path.join(data_dir, '*'))
-                       if self.has_run(f, run_number))
+                       if self.has_run(f, run_number, args.run_end))
         if (args.nfiles):
             files = files[:args.nfiles]
         if (not files):
-            logger.error(f'no raw files for run {run_number} in {data_dir}')
+            run_spec = (f'{run_number}-{args.run_end}' if args.run_end != run_number
+                        else str(run_number))
+            logger.error(f'no raw files for run {run_spec} in {data_dir}')
             sys.exit(1)
 
         return ''.join(f'{f}\n' for f in files)
