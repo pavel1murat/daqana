@@ -7,6 +7,6 @@
 - local Z is hidden (along the wire)
 
 - normal to the segment *nu* is +90 degrees wrt the segment in the fit system
-- drift sign (drs) is defined as positive, if the direction from the wire to the segment
+- drift sign (drs) is defined as positive, if the direction FROM the wire TO the segment
   coinsides wuth the direction of *nu*
 

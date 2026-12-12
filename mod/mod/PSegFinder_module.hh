@@ -119,33 +119,33 @@ namespace mu2e {
 
     PSegFinderHolder*            moduleHolder_;   // for interactive use
 
-  const TimeClusterCollection* tcColl_;
-  const ComboHitCollection*    chColl_;
+    const TimeClusterCollection* tcColl_;
+    const ComboHitCollection*    chColl_;
 
   public:
-  explicit      PSegFinder(Parameters const& config);
+    explicit       PSegFinder(Parameters const& config);
+    
+    virtual void   beginRun(art::Run&   ArtRun  ) override;
+    virtual void   produce (art::Event& ArtEvent) override;
+    
+    TAnaDump*      anaDump ()      { return anaDump_ ;} 
+    int            debugBit(int I) { return debugBit_[I]; }
+    void           print  (int DebugBit);
 
-  virtual void  beginRun(art::Run&   ArtRun  ) override;
-  virtual void  produce (art::Event& ArtEvent) override;
+    TrkSegment*    segment(int I) { return segments_[I]; }
 
-  TAnaDump*     anaDump() { return anaDump_ ;} 
+    std::vector<TrkSegment*>* segments() { return &segments_; }
 
-  void           print(int DebugBit);
-
-  TrkSegment*    segment(int I) { return segments_[I]; }
-
-  std::vector<TrkSegment*>* segments() { return &segments_; }
-
-  int            nsegments() { return segments_.size(); }
-
-  void           plot_segment(int I);
-
-  void           print_segment(int I = -1);
-  void           closeCanvases();
-
-  const Tracker* tracker() { return tracker_; }
-
-};
+    int            nsegments() { return segments_.size(); }
+    
+    void           plot_segment(int I);
+    
+    void           print_segment(int I = -1);
+    void           closeCanvases();
+    
+    const Tracker* tracker() { return tracker_; }
+    
+  };
 
 } // namespace mu2e
 #endif

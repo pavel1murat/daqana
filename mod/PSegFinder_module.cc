@@ -6,6 +6,7 @@
 // bit_10: debug, print segment parameters after the final fit
 // bit_11: debug, turn on SegmentFit printouts 
 // bit_12: events with chi2d>10 segments 
+// bit_13: print segments at search for subsegments
 ///////////////////////////////////////////////////////////////////////////////
 #include "TROOT.h"
 #include "daqana/mod/PSegFinder_module.hh"
@@ -258,6 +259,9 @@ public:
     // a segment includes all hits in a panel
     // for each segment mark hits to be not used with kSubsegmentBit
     for (auto* seg : segments_) {
+      if (debugMode_ and (debugBit_[13] == 1)) {
+        seg->print("search for subsegments");
+      }
       auto& hits = seg->fListOfHits;
       int nh     = seg->NHitsWithComboHit();
 

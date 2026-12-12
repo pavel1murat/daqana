@@ -77,7 +77,6 @@ physics : {
         makeSD: { @table::DAQ.producers.makeSD
             diagLevel     :  0 ## 10
             saveWaveforms :  true
-            keyOnMnid     : false ## true
 
         }
     }

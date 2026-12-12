@@ -78,13 +78,12 @@ public:
                                         // set the ComboHit of each hit from its index in the collection;
                                         // a null collection clears the pointers
   void setComboHits(mu2e::ComboHitCollection const* Hits);
+  
+  int  NGoodHits        () const { return fNGoodHits; }
   int  NHitsWithComboHit() const;
                                         // one hit per straw between the first and the last hit (hits sorted by straw);
                                         // a straw without a ComboHit gets a hit with fIndex=-1
   void fillMissingStraws();
-                                        // distance between the segment and the wire of each hit, after the final fit
-  // void UpdateHitParameters();
-
                                         // rotate by default (DoTransform=1)
 
   int InitHits(int DoTransform = 1);
@@ -115,6 +114,7 @@ public:
   double   Nux    () const { return -fPar.ny;  }
   double   Nuy    () const { return  fPar.nx;  }
   double   Chi2Dof() const { return  fPar.chi2dof;}
+  double   Chi2d  () const { return  fPar.chi2dof;}
 
   double   XMean  () const { return  fXMean; }
   double   YMean  () const { return  fYMean; }

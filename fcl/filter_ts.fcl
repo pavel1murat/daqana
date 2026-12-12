@@ -1,0 +1,100 @@
+# -*- mode:tcl -*-
+#------------------------------------------------------------------------------
+# filter_tc_only
+# r010: KPP_reco v1_4 + nearest match
+#
+# use: -c daqana/fcl/filter_tcl_only.fcl --calib-ver r010
+#
+# p0 : ntupling only, assumes input being the reconstruction output
+# p1 : default reconstruction path
+# p2 : read and ntuple (use with RootInput to ntuple MDC'2018 files)
+# p3 : path to debug the TPR and CPR reconstruction paths separately
+# p4 : read, reconstruct, run event display : MuHitDisplayDeMHDar
+#
+#------------------------------------------------------------------------------
+BEGIN_PROLOG
+  bgHitFiles                  : @nil
+  INPUT_MODULE @protect_ignore: RootInput
+  TRIGGER_PATH @protect_ignore: "t0"                  ## filtering 
+  PROCESS_NAME @protect_ignore: DaqanaFilter
+END_PROLOG
+
+#include "Stntuple/fcl/stntuple_prologs.fcl"
+#include "daqana/fcl/prolog.fcl"
+#include "Stntuple/fcl/stntuple_templates.fcl"
+#------------------------------------------------------------------------------
+# services.DbService and services.ProditionsService
+#------------------------------------------------------------------------------
+#include "rundb/latest/calibration_set_v000.fcl"
+
+process_name : @local::PROCESS_NAME
+
+#include "Stntuple/fcl/physics_table.fcl"
+
+physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
+    tcCollTag       : "TimeCluster"
+    interactiveMode : 0
+    debugMode       : true ## false ## true ## false ## true ##
+    debugBits       : [
+                       # "bit_09:1",
+                       "bit_10:1"             # final fit 
+                       # , "bit_11:1"
+                       # , "bit_13:1"           # check point: search for subsegments
+                      ]
+#------------------------------------------------------------------------------
+# default : 66 un/ns
+#------------------------------------------------------------------------------
+    fitType         : 2
+    t2d_vDrift      : 74.e-3 ## 58.e-3
+    t2d_timeOffset  : 0.0    ## 1.0    ##
+    t2d_uDrift      : -2.5e-4 ## 0.383
+    maxSignPasses   : 1
+}
+
+physics.filters.DaqanaFilter : { @table::daqana.filters.DaqanaFilter
+    tcCollTag       : "TimeCluster"
+    tsCollTag       : "PSegFinder"
+    selectionType   : "ts"
+    minNTsHits      :  5
+    minNGoodTs      :  2
+}
+
+physics.path_t0 : [ # EventIDFilter,
+                         EWMProducer
+                         , makeSD, makeSH, TimeCluster                           ## tracker
+                         , PSegFinder
+                         # , CaloDigiMaker, CaloRecoDigiMaker, CaloHitMaker        ## calorimeter
+                         # , CaloProtoClusterMaker, CaloClusterMaker
+                         ## , CrvDigi, CrvRecoPulses, CrvCoincidenceClusterFinder   ## CRV
+                         # , LineFinder, KKLine                                    ## track reco
+                         , DaqanaFilter
+                        ]
+
+physics.trigger_paths : [ "path_t0"       ]
+physics.path_e0       : [ "defaultOutput" ]
+physics.end_paths     : [ "path_e0"       ]
+
+
+services.TFileService.fileName       : "hst.mu2e.kpp00s003r109n000.filter_tc_only_r109.%06r_%06s.root"  ## "/dev/null" ##
+
+outputs.defaultOutput.fileName       : "raw.mu2e.kpp00s003r109n000.filter_tc_only_r109.%06r_%06s.art"
+outputs.defaultOutput.SelectEvents   : [ "path_t0" ]
+# outputs.defaultOutput.dropMetaData   : "ALL"
+outputs.defaultOutput.outputCommands : [
+                                        "keep *_*_*_*"
+                                        # , "drop *_*_*_DaqanaFilter"
+                                       ]
+
+physics.producers.KKLine.KKFitSettings.UseCaloCluster : false
+physics.analyzers.InitStntuple.SelectEvents: [ "path_t0" ]     ## keep only events that passed t0
+
+services.message.destinations.log.categories.ArtReport.reportEvery : 1
+services.message.destinations.log.categories.ArtReport.limit       : 1000
+services.message.destinations.log.categories.ArtReport.timespan    : 300
+
+services.GeometryService.bFieldFile: "Offline/Mu2eG4/geom/bfgeom_no_field.txt"
+services.GeometryService.inputFile : "Offline/Mu2eG4/geom/geom_common_extracted_v06.txt"
+#include "Offline/CRVReco/fcl/epilog_extracted.fcl"
+#----------------------------------------------------------------------
+#  overrides by submit_mu2e_job.py
+#----------------------------------------------------------------------

@@ -20,6 +20,8 @@
 #include "Offline/RecoDataProducts/inc/CrvCoincidenceCluster.hh"
 #include "Offline/RecoDataProducts/inc/TimeCluster.hh"
 
+#include "daqana/art_obj/TrkSegment.hh"
+
 #include "TH1D.h"
 
 #include <vector>
@@ -40,9 +42,10 @@ namespace mu2e {
       fhicl::Atom<art::InputTag> calcCollTag  {Name("calcCollTag"), Comment("Tag of the CaloClusterClusterCollection")};
       fhicl::Atom<art::InputTag> crvcCollTag  {Name("crvcCollTag"), Comment("Tag of the CrvCoincidenceClusterCollection")};
       fhicl::Atom<art::InputTag> tcCollTag    {Name("tcCollTag"  ), Comment("Tag of the TimeClusterCollection")};
+      fhicl::Atom<art::InputTag> tsCollTag    {Name("tsCollTag"  ), Comment("Tag of the TrackSegmentCollection")};
       fhicl::Atom<art::InputTag> chCollTag    {Name("chCollTag"  ), Comment("Tag of the ComboHitCollection")};
 
-      fhicl::Atom<std::string>   selectionType{Name("selectionType"), Comment("selection type:calc_only/nch/tc_crvc/tc_calc/tc_only")};
+      fhicl::Atom<std::string>   selectionType{Name("selectionType"), Comment("selection type:calc_only/nch/tc_crvc/tc_calc/tc_only/ts")};
 
       // calorimeter cluster (CALC) selection
       fhicl::Atom<float>         minCalcEnergy{Name("minCalcEnergy"), Comment("Minimum CALC energy")};
@@ -56,20 +59,24 @@ namespace mu2e {
       fhicl::Atom<unsigned>      minNGoodCrvc {Name("minNGoodCrvc" ), Comment("Minimum number of good CRVC")};
 
       // tracker time cluster (TC) selection
-      fhicl::Atom<int>           minNTcHits   {Name("minNTcHits"   ), Comment("Minimum number of time cluster hits")};
-      fhicl::Atom<int>           minNTcHitsPanel{Name("minNTcHitsPanel"), Comment("Min N(TC hits) per plane")};
-      fhicl::Atom<int>           minNTcPlanes {Name("minNTcPlanes" ), Comment("if > 0, minimum number of planes")};
-      fhicl::Atom<int>           maxNTcPlanes {Name("maxNTcPlanes" ), Comment("if > 0, maximum number of planes")};
+      fhicl::Atom<int>           minNTcHits      {Name("minNTcHits"      ), Comment("Minimum number of time cluster hits")};
+      fhicl::Atom<int>           minNTcHitsPanel {Name("minNTcHitsPanel" ), Comment("Min N(TC hits) per plane")};
+      fhicl::Atom<int>           minNTcPlanes    {Name("minNTcPlanes"    ), Comment("if > 0, minimum number of planes")};
+      fhicl::Atom<int>           maxNTcPlanes    {Name("maxNTcPlanes"    ), Comment("if > 0, maximum number of planes")};
       fhicl::Atom<int>           minTcPlaneNumber{Name("minTcPlaneNumber"), Comment("Minimum plane ID for time-cluster hits; used with maxTcPlaneNumber when min <= max")};
       fhicl::Atom<int>           maxTcPlaneNumber{Name("maxTcPlaneNumber"), Comment("Maximum plane ID for time-cluster hits; used with minTcPlaneNumber when min <= max")};
-      fhicl::Atom<unsigned>      minNGoodTc   {Name("minNGoodTc"   ), Comment("Minimum number of time clusters")};
+      fhicl::Atom<int>           minNGoodTc      {Name("minNGoodTc"      ), Comment("Minimum number of time clusters")};
       
+      // panel segment selection
+      fhicl::Atom<int>           minNTsHits      {Name("minNTsHits"    ), Comment("Minimum number of track segment hits")};
+      fhicl::Atom<int>           minNGoodTs      {Name("minNGoodTs"    ), Comment("Minimum number of good track segments")};
+
       // track selection (not used yet)
-      fhicl::Atom<unsigned>      minNTrkHits  {Name("minNTrkHits"  ), Comment("Minimum number of track hits")};
-      fhicl::Atom<unsigned>      minNTrk      {Name("minNTrk"      ), Comment("Minimum number of reconstructed tracks")};
+      fhicl::Atom<unsigned>      minNTrkHits     {Name("minNTrkHits"  ), Comment("Minimum number of track hits")};
+      fhicl::Atom<unsigned>      minNTrk         {Name("minNTrk"      ), Comment("Minimum number of reconstructed tracks")};
 
       // timing window - common
-      fhicl::Atom<float>         maxDt        {Name("maxDt"        ), Comment("Max allowed |DT(O1-O2)|")};
+      fhicl::Atom<float>         maxDt           {Name("maxDt"        ), Comment("Max allowed |DT(O1-O2)|")};
     };
 
     using Parameters = art::EDFilter::Table<Config>;
@@ -98,6 +105,7 @@ namespace mu2e {
     bool filter_tc_calc  (art::Event& event);
     bool filter_tc_crvc  (art::Event& event);
     bool filter_tc_only  (art::Event& event);
+    bool filter_ts       (art::Event& event);
     bool filter_two_disks(art::Event& event);
 
     bool tc_is_good(const TimeCluster& Tc, const TcPar_t* Tcp);
@@ -108,9 +116,11 @@ namespace mu2e {
     art::InputTag crvcCollTag_;
     art::InputTag ksCollTag_;
     art::InputTag tcCollTag_;
+    art::InputTag tsCollTag_;
 
     const ComboHitCollection*                ch_coll_  ;
     const TimeClusterCollection*             tc_coll_  ;
+    const TrkSegmentCollection*              ts_coll_  ;
     const CaloClusterCollection*             calc_coll_;
     const CrvCoincidenceClusterCollection*   crvc_coll_;
 
@@ -132,7 +142,10 @@ namespace mu2e {
     int           maxNTcPlanes_;
     int           minTcPlaneNumber_;
     int           maxTcPlaneNumber_;
-    unsigned      minNGoodTc_ ;
+    int           minNGoodTc_ ;
+
+    int           minNTsHits_;
+    int           minNGoodTs_;
 
     
     float         maxDt_;
@@ -151,6 +164,7 @@ namespace mu2e {
     , crvcCollTag_{p().crvcCollTag()}
     , ksCollTag_{p().ksCollTag()}
     , tcCollTag_{p().tcCollTag()}
+    , tsCollTag_{p().tsCollTag()}
       
     , selectionType_{p().selectionType()}
 
@@ -173,6 +187,9 @@ namespace mu2e {
     , maxTcPlaneNumber_{p().maxTcPlaneNumber()}
     , minNGoodTc_      {p().minNGoodTc()      }
 
+    , minNTsHits_      {p().minNTsHits()      }
+    , minNGoodTs_      {p().minNGoodTs()      }
+
     , maxDt_{p().maxDt()}
 
   {
@@ -180,6 +197,7 @@ namespace mu2e {
     consumes<CaloClusterCollection>          (calcCollTag_);
     consumes<CrvCoincidenceClusterCollection>(crvcCollTag_);
     consumes<TimeClusterCollection>          (tcCollTag_  );
+    consumes<TrkSegmentCollection>           (tsCollTag_  );
 
     art::ServiceHandle<art::TFileService> tfs;
     auto all    = tfs->mkdir("all");
@@ -346,8 +364,8 @@ namespace mu2e {
 
     calculate_tc_parameters();
     
-    size_t n_good = 0;
-    int    ntc    = tc_coll_->size();
+    int n_good = 0;
+    int  ntc   = tc_coll_->size();
     
     for (int i=0; i<ntc; i++) {
       const TimeCluster& tc  = tc_coll_->at(i);
@@ -402,8 +420,8 @@ namespace mu2e {
 
     calculate_tc_parameters();
 
-    size_t n_good = 0;
-    int    ntc    = tc_coll_->size();
+    int n_good = 0;
+    int ntc    = tc_coll_->size();
     
     for (int i=0; i<ntc; i++) {
       const TimeCluster& tc  = tc_coll_->at(i);
@@ -441,7 +459,7 @@ namespace mu2e {
 
     calculate_tc_parameters();
     
-    size_t n_good_tc   = 0;
+    int n_good_tc = 0;
 
     int ntc = tc_coll_->size();
     for (int i=0; i<ntc; i++) {
@@ -454,6 +472,31 @@ namespace mu2e {
     }
     
     passed = (n_good_tc >= minNGoodTc_);
+    
+    return passed;
+  }
+  
+//-----------------------------------------------------------------------------
+// track segments
+//-----------------------------------------------------------------------------
+  bool DaqanaFilter::filter_ts(art::Event& event) {
+    bool passed  = false;
+    
+    ts_coll_   = event.getValidHandle<TrkSegmentCollection>(tsCollTag_);
+
+    int n_good_ts = 0;
+
+    int nts = ts_coll_->size();
+    for (int i=0; i<nts; i++) {
+      const TrkSegment* ts = &ts_coll_->at(i);
+      
+      if (ts->NGoodHits() < minNTsHits_) continue;
+      if (ts->Chi2d    () > 10         ) continue;
+      
+      n_good_ts++;
+    }
+    
+    passed = (n_good_ts >= minNGoodTs_);
     
     return passed;
   }
@@ -480,6 +523,9 @@ namespace mu2e {
     else if (selectionType_ == "tc_only") {
       passed = filter_tc_only(event);
     }
+    else if (selectionType_ == "ts") {  // track segments
+      passed = filter_ts(event);
+    }
     else if (selectionType_ == "two_disks") {
       passed = filter_two_disks(event);
     }
@@ -495,6 +541,10 @@ namespace mu2e {
     //   nTracksPassed_->Fill(static_cast<double>(nTrk));
     //   nCrvClustersPassed_->Fill(static_cast<double>(nCrvc));
     // }
+
+    if (passed) {
+      TLOG(TLVL_DEBUG) << std::format("END: {}:{}:{} passed:{}",event.run(),event.subRun(),event.event(),passed);
+    }
 
     return passed;
   }
