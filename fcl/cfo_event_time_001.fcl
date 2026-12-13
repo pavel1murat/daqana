@@ -1,0 +1,41 @@
+#------------------------------------------------------------------------------
+# cfo_event_time_001: print the Linux time of each event (CFOEventTime module)
+#
+# Usage: mu2e -c v001/daqana/fcl/cfo_event_time_001.fcl -s <raw input art file> [-n 10]
+#
+# one line per event: "event run:subrun:event linux_time <seconds> <UTC time>"
+#------------------------------------------------------------------------------
+#include "Offline/fcl/minimalMessageService.fcl"
+#include "Offline/fcl/standardServices.fcl"
+
+process_name : CFOEventTime
+
+source : {
+    module_type : RootInput
+    fileNames   : [ "aaa.art" ]     ## replace with the raw input file, or pass it with -s
+    maxEvents   : -1
+}
+
+services : @local::Services.Core
+services.scheduler.wantSummary : true
+
+#------------------------------------------------------------------------------
+# print every message: no frequency suppression, INFO and above
+#------------------------------------------------------------------------------
+services.message.destinations.log.categories.CFOEventTime : {
+    reportEvery : 1
+    limit       : -1
+}
+services.message.destinations.log.threshold : "INFO"
+
+physics : {
+    analyzers : {
+        cfoEventTime : {
+            module_type : CFOEventTime
+            cfoTag      : "daq:CFO"  ## CFO fragment collection in the raw data
+        }
+    }
+
+    p1 : [ cfoEventTime ]
+    end_paths : [ p1 ]
+}

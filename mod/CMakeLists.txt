@@ -235,3 +235,7 @@ cet_build_plugin(ReadTrkSegments art::module LIBRARIES REG
   art_root_io::TFileService_service
   ROOT::Hist
 )
+
+cet_build_plugin(CFOEventTime art::module LIBRARIES REG
+  artdaq-core-mu2e::Data
+)

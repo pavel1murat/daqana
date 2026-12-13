@@ -50,6 +50,7 @@ services.message.destinations.log.categories.MAKE_SD: {
     reportEvery : 1
     limit       : -1
 }
+services.message.destinations.log.threshold : "DEBUG"
 
 outputs:  {
     defaultOutput :  {
