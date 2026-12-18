@@ -461,9 +461,12 @@ class SubmitJob:
 # rrrrrr_ssssss stub (field 4 of a Mu2e standard name), None if the name does not have it
 #------------------------------------------------------------------------------
     def run_subrun_stub(self,path):
+        # raw files carry a sequencer after the subrun, e.g. 126330_000003-001: it is not part of the stub
         fields = os.path.basename(path).split('.')
-        if (len(fields) == 6 and re.fullmatch(r'\d{6}_\d{6}', fields[4])):
-            return fields[4]
+        if len(fields) == 6:
+            match = re.fullmatch(r'(\d{6}_\d{6})(?:-\d+)?', fields[4])
+            if match:
+                return match.group(1)
         return None
 
 #------------------------------------------------------------------------------
@@ -471,7 +474,8 @@ class SubmitJob:
 #------------------------------------------------------------------------------
     def dsid_from_name(self,path):
         fields = os.path.basename(path).split('.')
-        if (len(fields) != 6 or not re.fullmatch(r'\d+_\d+', fields[4])):
+        # the run_subrun field may carry a sequencer (raw files: 126335_000001-001), which is ignored
+        if (len(fields) != 6 or not re.fullmatch(r'\d+_\d+(?:-\d+)?', fields[4])):
             logger.error(f'{path} is not a Mu2e standard file name (type.user.dsid.job.run_subrun.format)')
             sys.exit(1)
         return fields[2]

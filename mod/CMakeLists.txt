@@ -239,3 +239,19 @@ cet_build_plugin(ReadTrkSegments art::module LIBRARIES REG
 cet_build_plugin(CFOEventTime art::module LIBRARIES REG
   artdaq-core-mu2e::Data
 )
+
+cet_build_plugin(InitKalmanFitter art::module LIBRARIES REG
+  daqana_obj
+  Offline::Mu2eKinKal
+  Offline::BFieldGeom
+  Offline::CalorimeterGeom
+  Offline::DataProducts
+  Offline::GeneralUtilities
+  Offline::GeometryService
+  Offline::GlobalConstantsService
+  Offline::Mu2eUtilities
+  Offline::ProditionsService
+  Offline::RecoDataProducts
+  Offline::TrackerConditions
+  Offline::TrackerGeom
+)

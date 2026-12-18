@@ -118,7 +118,7 @@ physics : {
         DaqanaFilter : { @table::daqana.filters.DaqanaFilter
             tcCollTag       : "TimeCluster"
             selectionType   : "tc_calc"
-            minNTcHits      : 10
+            minTcNHits      : 10
             minNGoodTc      : 1
             minCalcEnergy   : 20    ## MeV
             minNGoodCalc    : 1

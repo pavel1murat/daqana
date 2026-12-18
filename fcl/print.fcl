@@ -39,7 +39,7 @@ physics :{
             #      strawGasStepPrinter          : { verbose : 1              }
             
             # strawHitPrinter              : { verbose : 1              }
-            # comboHitPrinter              : { verbose : 1              }
+            comboHitPrinter              : { verbose : 1              }
             timeClusterPrinter           : { verbose : 1              }
             trackSummaryPrinter          : { verbose : 3              }
             #      triggerResultsPrinter        : { verbose : 1              }

@@ -45,7 +45,7 @@ namespace mu2e {
       fhicl::Atom<art::InputTag> tsCollTag    {Name("tsCollTag"  ), Comment("Tag of the TrackSegmentCollection")};
       fhicl::Atom<art::InputTag> chCollTag    {Name("chCollTag"  ), Comment("Tag of the ComboHitCollection")};
 
-      fhicl::Atom<std::string>   selectionType{Name("selectionType"), Comment("selection type:calc_only/nch/tc_crvc/tc_calc/tc_only/ts")};
+      fhicl::Atom<std::string>   selectionType{Name("selectionType"), Comment("selection type:calc_only/nch/tc_crvc/tc_calc/tc_only/tc_or_ntc/ts")};
 
       // calorimeter cluster (CALC) selection
       fhicl::Atom<float>         minCalcEnergy{Name("minCalcEnergy"), Comment("Minimum CALC energy")};
@@ -59,14 +59,18 @@ namespace mu2e {
       fhicl::Atom<unsigned>      minNGoodCrvc {Name("minNGoodCrvc" ), Comment("Minimum number of good CRVC")};
 
       // tracker time cluster (TC) selection
-      fhicl::Atom<int>           minNTcHits      {Name("minNTcHits"      ), Comment("Minimum number of time cluster hits")};
-      fhicl::Atom<int>           minNTcHitsPanel {Name("minNTcHitsPanel" ), Comment("Min N(TC hits) per plane")};
+      fhicl::Atom<int>           minTcNHits      {Name("minTcNHits"      ), Comment("Minimum number of time cluster hits")};
+      fhicl::Atom<int>           minTcNHitsPanel {Name("minTcNHitsPanel" ), Comment("Min N(TC hits) per plane")};
       fhicl::Atom<int>           minNTcPlanes    {Name("minNTcPlanes"    ), Comment("if > 0, minimum number of planes")};
       fhicl::Atom<int>           maxNTcPlanes    {Name("maxNTcPlanes"    ), Comment("if > 0, maximum number of planes")};
       fhicl::Atom<int>           minTcPlaneNumber{Name("minTcPlaneNumber"), Comment("Minimum plane ID for time-cluster hits; used with maxTcPlaneNumber when min <= max")};
       fhicl::Atom<int>           maxTcPlaneNumber{Name("maxTcPlaneNumber"), Comment("Maximum plane ID for time-cluster hits; used with minTcPlaneNumber when min <= max")};
       fhicl::Atom<int>           minNGoodTc      {Name("minNGoodTc"      ), Comment("Minimum number of time clusters")};
       
+      // tracker: multiple time clusters - simpler checks
+      fhicl::Atom<int>           minNtcNHits     {Name("minNtcNHits"    ), Comment("NTC: Minimum number of time cluster hits")};
+      fhicl::Atom<int>           minNGoodNtc     {Name("minNGoodNtc"    ), Comment("NTC: Minimum number of time clusters")};
+
       // panel segment selection
       fhicl::Atom<int>           minNTsHits      {Name("minNTsHits"    ), Comment("Minimum number of track segment hits")};
       fhicl::Atom<int>           minNGoodTs      {Name("minNGoodTs"    ), Comment("Minimum number of good track segments")};
@@ -105,11 +109,13 @@ namespace mu2e {
     bool filter_tc_calc  (art::Event& event);
     bool filter_tc_crvc  (art::Event& event);
     bool filter_tc_only  (art::Event& event);
+    bool filter_tc_or_ntc(art::Event& event);
     bool filter_ts       (art::Event& event);
     bool filter_two_disks(art::Event& event);
 
-    bool tc_is_good(const TimeCluster& Tc, const TcPar_t* Tcp);
-    
+    bool tc_is_good (const TimeCluster& Tc, const TcPar_t* Tcp);
+    bool ntc_is_good(const TimeCluster& Tc, const TcPar_t* Tcp);
+
   private:
     art::InputTag calcCollTag_;
     art::InputTag chCollTag_;
@@ -136,13 +142,16 @@ namespace mu2e {
     unsigned      minNTrkHits_;
     unsigned      minNTrk_    ;
 
-    int           minNTcHits_ ;
-    int           minNTcHitsPanel_;
+    int           minTcNHits_ ;
+    int           minTcNHitsPanel_;
     int           minNTcPlanes_;
     int           maxNTcPlanes_;
     int           minTcPlaneNumber_;
     int           maxTcPlaneNumber_;
     int           minNGoodTc_ ;
+
+    int           minNtcNHits_ ;
+    int           minNGoodNtc_ ;
 
     int           minNTsHits_;
     int           minNGoodTs_;
@@ -179,13 +188,16 @@ namespace mu2e {
     , minNTrkHits_ {p().minNTrkHits()}
     , minNTrk_     {p().minNTrk()}
       
-    , minNTcHits_      {p().minNTcHits()      }
-    , minNTcHitsPanel_ {p().minNTcHitsPanel() }
+    , minTcNHits_      {p().minTcNHits()      }
+    , minTcNHitsPanel_ {p().minTcNHitsPanel() }
     , minNTcPlanes_    {p().minNTcPlanes()    }
     , maxNTcPlanes_    {p().maxNTcPlanes()    }
     , minTcPlaneNumber_{p().minTcPlaneNumber()}
     , maxTcPlaneNumber_{p().maxTcPlaneNumber()}
     , minNGoodTc_      {p().minNGoodTc()      }
+
+    , minNtcNHits_     {p().minNtcNHits()     }
+    , minNGoodNtc_     {p().minNGoodNtc()     }
 
     , minNTsHits_      {p().minNTsHits()      }
     , minNGoodTs_      {p().minNGoodTs()      }
@@ -339,15 +351,25 @@ namespace mu2e {
 
     int tc_nhits = Tc.nhits();
 
-    if (tc_nhits < minNTcHits_) return false;
+    if (tc_nhits < minTcNHits_) return false;
     // may require minimal number of hits per panel - need for alignment strips
-    if ((minNTcHitsPanel_ > 0) and (Tcp->maxHitsPerPanel < minNTcHitsPanel_)) return false;
+    if ((minTcNHitsPanel_ > 0) and (Tcp->maxHitsPerPanel < minTcNHitsPanel_)) return false;
     if ((minNTcPlanes_    > 0) and (Tcp->nPlanes         < minNTcPlanes_   )) return false;
     if ((maxNTcPlanes_    > 0) and (Tcp->nPlanes         > maxNTcPlanes_   )) return false;
     // can select certain plane or a range of planes
     if ((minTcPlaneNumber_ <= maxTcPlaneNumber_) &&
         (Tcp->minPlaneNumber < minTcPlaneNumber_ ||
          Tcp->maxPlaneNumber > maxTcPlaneNumber_)) return false;
+
+    return true;
+  }
+
+//-----------------------------------------------------------------------------
+  bool DaqanaFilter::ntc_is_good(const TimeCluster& Tc, const TcPar_t* Tcp) {
+
+    int tc_nhits = Tc.nhits();
+
+    if (tc_nhits < minNtcNHits_) return false;
 
     return true;
   }
@@ -459,7 +481,7 @@ namespace mu2e {
 
     calculate_tc_parameters();
     
-    int n_good_tc = 0;
+    int n_good_tc  = 0;                  // single time cluster
 
     int ntc = tc_coll_->size();
     for (int i=0; i<ntc; i++) {
@@ -470,9 +492,43 @@ namespace mu2e {
         n_good_tc++;
       }
     }
-    
+
     passed = (n_good_tc >= minNGoodTc_);
+
+    return passed;
+  }
+  
+//-----------------------------------------------------------------------------
+// no need to get ChCollTag from FCL
+//-----------------------------------------------------------------------------
+  bool DaqanaFilter::filter_tc_or_ntc(art::Event& event) {
+    bool passed  = false;
     
+    tc_pars_.clear();
+    ch_coll_   = event.getValidHandle<ComboHitCollection>(chCollTag_);
+    tc_coll_   = event.getValidHandle<TimeClusterCollection>(tcCollTag_);
+
+    calculate_tc_parameters();
+    
+    int n_good_tc  = 0;                  // single time cluster
+    int n_good_ntc = 0;                  // multiple time clusters - a different requirement 
+
+    int ntc = tc_coll_->size();
+    for (int i=0; i<ntc; i++) {
+      const TimeCluster& tc = tc_coll_->at(i);
+      TcPar_t* tcp = &tc_pars_[i];
+      
+      if (tc_is_good(tc,tcp)) {
+        n_good_tc++;
+      }
+
+      if (ntc_is_good(tc,tcp)) {
+        n_good_ntc++;
+      }
+    }
+
+    passed = (n_good_tc >= minNGoodTc_) or (n_good_ntc >= minNGoodNtc_);
+
     return passed;
   }
   
@@ -522,6 +578,9 @@ namespace mu2e {
     }
     else if (selectionType_ == "tc_only") {
       passed = filter_tc_only(event);
+    }
+    else if (selectionType_ == "tc_or_ntc") {
+      passed = filter_tc_or_ntc(event);
     }
     else if (selectionType_ == "ts") {  // track segments
       passed = filter_ts(event);

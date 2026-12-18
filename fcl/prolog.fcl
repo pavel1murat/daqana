@@ -21,10 +21,37 @@ daqana : {
             debugMode       : false
             # Enable one or more switches, e.g. [ "bit_10:1" ]
             debugBits       : [
-                               "bit_09:0"
+                               # "bit_09:0"
+                               # "bit_10:1"
                               ]
             interactiveMode : 0
             TAnaDump        : {}
+        }
+
+        # Kalman line fit seeded by PSegFinder segments, drift signs fixed (see InitKalmanFitter_module.cc).
+        # Needs the Mu2eKinKal prolog (loaded via Stntuple/fcl/stntuple_external_prologs.fcl).
+        # DrsToLR is REQUIRED and deliberately not set here: set it to +1 or -1 after verifying the sign mapping.
+        
+        InitKalmanFitter : { module_type: InitKalmanFitter
+            KKFitSettings : {
+                @table::Mu2eKinKal.KKFIT
+                SaveTrajectory : T0   # mandatory for the KinKal fit output, as in KLSeedFit
+            }
+            
+            FitSettings : @local::Mu2eKinKal.CHSEEDFIT
+            ModuleSettings : {
+                tsCollTag     : "PSegFinder"
+                chCollTag     : "makeSH"
+                fitParticle   : 13           # mu-
+                seedMomentum  : 2000.0       # MeV/c
+                seedErrors    : [15, 0.05, 10, 0.02, 2.0, 1.0]
+                minNHits      : 10
+                maxChi2Dof    : 10.0
+                segTimeWindow : 50.0        # ns: segments within this window of a group's first segment form one track
+                maxGroupSegments : 20       # max segments in one track group; the rest starts the next group
+                printLevel    : 0
+                drsToLR       : 1  ## ??? 
+            }
         }
 
         FragmentNormalizedEB : { module_type: FragmentNormalizedEB
@@ -65,6 +92,7 @@ daqana : {
             crvcCollTag   : "CrvCoincidenceClusterFinder"
             ksCollTag     : "KKLine"
             tcCollTag     : "SimpleTimeCluster"
+            tsCollTag     : "PROLOG_UNDEFINED"
 
             selectionType : "undefined"  ## "tc+calc" / "tc+crvc" / "calo-only" / "ts"
             
@@ -73,13 +101,16 @@ daqana : {
             
             maxDt         : 1000  ## ns
 
-            minNTcHits       : 10
-            minNTcHitsPanel  : -1     ## off by default
+            minTcNHits       : 10
+            minTcNHitsPanel  : -1     ## off by default
             minNTcPlanes     : -1     ## when <= 0, has no effect
             maxNTcPlanes     : -1     ## when <= 0, has no effect
             minTcPlaneNumber : 1000  ## plane ID lower bound; active with maxTcPlaneNumber when min <= max
             maxTcPlaneNumber : -1    ## plane ID upper bound; active with minTcPlaneNumber when min <= max
             minNGoodTc       : 0
+                                      # multiple time clusters (selection-wise OR'ed with the single TC) 
+            minNtcNHits      : 10
+            minNGoodNtc      : 0
                                       # track segment filter: mode="ts"
             minNTsHits       : 4
             minNGoodTs       : 0

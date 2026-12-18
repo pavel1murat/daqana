@@ -223,8 +223,8 @@ int TrkSegment::InitHits(int DoTransform) {
   fTMean = 0;
 
   if (fgDebugMode != 0) {
-    std::cout << std::format(" i   sid   mask pnl:str ch_flag               XYZ(M)                              XYZ(L)                 time    prtime  rdrift drs\n");
-    std::cout << std::format("--------------------------------------------------------------------------------------\n");
+    std::cout << std::format(" i   sid   mask   ch_flag pl:pn:str               XYZ(M)                              XYZ(L)                 time    prtime  drs\n");
+    std::cout << std::format("-------------------------------------------------------------------------------------------------------------------------------\n");
   }
 
   fNGoodHits = 0;
@@ -501,8 +501,8 @@ void TrkSegment::print(const char* Message, std::ostream& Stream) {
          << std::format("DyDx:{:10.5f} Y0:{:10.5f} Nx:{:10.5f} Ny:{:10.5f} T0:{:10.3f} chi2/DOF:{:8.3f}\n",
                         fPar.a,fPar.b,fPar.nx,fPar.ny,fPar.tau+fTMean,fPar.chi2dof);
 
-  Stream << std::format(" i   sid  pnl:str  mask   ch_mask       x      y        t      time      tprop  tdrift  radius drs      dR        doca     sigr    chi2 fixed\n");
-  Stream <<             "---------------------------------------------------------------------------------------------------------------------------------------------\n" ;
+  Stream << std::format(" i   sid  pnl:str  mask   ch_mask       x      y        t      time      tprop  tdrift   radius drs      dR        doca     sigr    chi2 fixed\n");
+  Stream <<             "----------------------------------------------------------------------------------------------------------------------------------------------\n" ;
   double t0 = fPar.T0();
   for (int i=0; i<nstraws; i++) {
     SegmentHit* sgh = Hit(i);
@@ -516,7 +516,7 @@ void TrkSegment::print(const char* Message, std::ostream& Stream) {
     int ch_flag = std::stoi(ch->flag().hex());
     Stream << std::format("{:2d} 0x{:04x} {:2}:{}:{:2} 0x{:04x} 0x{:08x}",
                           i,sid.asUint16(),sid.plane(),sid.panel(),sid.straw(),sgh->fMask, ch_flag);
-    Stream << std::format(" {:8.3f} {:6.3f} {:7.3f} {:10.3f} {:7.3f} {:7.3f} {:7.3f} {:2d}",
+    Stream << std::format(" {:8.3f} {:6.3f} {:7.3f} {:10.3f} {:8.3f} {:7.3f} {:7.3f} {:2d}",
                           sgh->wx,sgh->wy,sgh->t,ch->time(),ch->propTime(),
                           DriftTime(sgh,t0),R(sgh,t0),sgh->drs);
     Stream << std::format(" {:10.4f} {:10.4f} {:7.3f} {:8.2f} {:5d}",

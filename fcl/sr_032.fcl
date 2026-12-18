@@ -62,7 +62,8 @@ physics.path_t0 : [ # EventIDFilter,
                    # , CaloDigiMaker, CaloRecoDigiMaker, CaloHitMaker        ## calorimeter
                    # , CaloProtoClusterMaker, CaloClusterMaker
                    # , CrvDigi, CrvRecoPulses, CrvCoincidenceClusterFinder   ## CRV
-                   # , LineFinder, KKLine                                    ## track reco
+                   # , LineFinder                                            ## 
+                   , KKLine                                                  ## track reco
                   ]
 
 physics.path_e0 : [ ReadTrkSegments ]                  ## [defaultOutput]/[]

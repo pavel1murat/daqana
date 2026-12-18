@@ -35,6 +35,9 @@
 #include "Offline/RecoDataProducts/inc/ComboHit.hh"
 #include "daqana/art_obj/TrkSegment.hh"
 
+#include "TRACE/tracemf.h"
+#define  TRACE_NAME "ReadTrkSegments"
+
 namespace mu2e {
 
 class ReadTrkSegments : public art::EDAnalyzer {
@@ -134,6 +137,8 @@ public:
 
   struct SlotHist_t {
     TH1F* h_dt_seg[12][12];
+    TH1F* h_dydx_res[12][12];          // [p12_hi][p12_lo], lo<hi: dY/dX(hi in lo frame) - dY/dX(lo)
+    TH1F* h_dy_res  [12][12];          // [p12_hi][p12_lo], lo<hi: Y(hi at local X=0 of lo) - Y(lo at X=0)
   };
 
   struct Hist_t {
@@ -343,6 +348,20 @@ void ReadTrkSegments::book_slot_histograms(SlotHist_t* Hist, int RunNumber, art:
       title = std::format("dt = T({:02d})-T({:02d})",i2,i1);
       TH1F* h = Dir->make<TH1F>(name.data(),title.data(),250,-25,25);
       Hist->h_dt_seg[i2][i1] = h;
+    }
+  }
+
+  // one set per unordered pair of distinct panels (i1<i2): 66 pairs;
+  // (j,i) is the same residual up to the sign, and (i,i) is zero
+  for (int i1=0; i1<11; i1++) {
+    for (int i2=i1+1; i2<12; i2++) {
+      name  = std::format("dydx_res_{:02d}{:02d}",i2,i1);
+      title = std::format("dY/dX: S({:02d}) - S({:02d}) in S({:02d}) frame",i2,i1,i1);
+      Hist->h_dydx_res[i2][i1] = Dir->make<TH1F>(name.data(),title.data(),400,-0.02,0.02);
+
+      name  = std::format("dy_res_{:02d}{:02d}",i2,i1);
+      title = std::format("dY at local X=0: S({:02d}) - S({:02d}) [mm]",i2,i1);
+      Hist->h_dy_res[i2][i1] = Dir->make<TH1F>(name.data(),title.data(),200,-100,100);
     }
   }
 }
@@ -666,7 +685,80 @@ void ReadTrkSegments::fill_histograms() {
       }
     }
   }
- 
+
+//-----------------------------------------------------------------------------
+// residuals between segments in the same station: for each segment S1 (reference),
+// loop over all other segments S2 in the station, map the S2 line into the panel
+// frame of S1 and compare its slope and its Y at the local X=0 of S1
+// (the panel frame of a segment: X = posl.y, Y = posl.z, line: Y = DyDx*X + Y0)
+//-----------------------------------------------------------------------------
+  for (int is1=0; is1<fNTs; ++is1) {
+    TrkSegment const* seg1 = &fListOfSegments[is1];
+    if (seg1->Chi2Dof()           > 10) continue;
+    if (fabs(seg1->Ny()) < 0.01) continue;
+
+    int plane1 = seg1->Plane();
+    int slot1  = plane1 / 2;
+    int p12_1  = seg1->Panel() + (plane1 % 2)*6;
+    auto const& pnl1 = fTracker->getPlane(plane1).getPanel(seg1->Panel());
+
+    for (int is2=0; is2<fNTs; ++is2) {
+      if (is2 == is1) continue;
+      TrkSegment const* seg2 = &fListOfSegments[is2];
+      if (seg2->Chi2Dof()  > 10  ) continue;
+      if (fabs(seg2->Ny()) < 0.01) continue;
+
+      int plane2 = seg2->Plane();
+      int slot2  = plane2 / 2;
+      if (slot2 != slot1) continue;
+      // also require the two segments to be close in time
+      float dt = seg2->T0()-seg1->T0();
+      if (fabs(dt) > 50) continue;
+      
+      int p12_2  = seg2->Panel() + (plane2 % 2)*6;
+      // one entry per unordered pair of distinct panels: the lower index is the reference,
+      // and (i,i) residuals are zero by construction
+      if (p12_1 >= p12_2) continue;
+      auto const& pnl2 = fTracker->getPlane(plane2).getPanel(seg2->Panel());
+
+//-----------------------------------------------------------------------------
+// two points on the S2 line (in the panel frame of S2, U=0), mapped to the S1 panel frame:
+// dsToPanel() maps DS -> panel frame, so panel2 -> DS is dsToPanel().inverse()
+//-----------------------------------------------------------------------------
+      double v0 = 0.;
+      double v1 = 10.;                  // mm
+      
+      CLHEP::Hep3Vector p_10(0., v0, seg2->DyDx()*v0+seg2->y0_rec());
+      CLHEP::Hep3Vector p_11(0., v1, seg2->DyDx()*v1+seg2->y0_rec());
+      CLHEP::Hep3Vector q_10 = pnl1.panelToDS()*p_10;
+      CLHEP::Hep3Vector q_11 = pnl1.panelToDS()*p_11;
+
+      CLHEP::Hep3Vector p_20(0., v0, seg2->DyDx()*v0+seg2->y0_rec());
+      CLHEP::Hep3Vector p_21(0., v1, seg2->DyDx()*v1+seg2->y0_rec());
+      CLHEP::Hep3Vector q_20 = pnl2.panelToDS()*p_20;
+      CLHEP::Hep3Vector q_21 = pnl2.panelToDS()*p_21;
+
+      double dv1 = q_11.y()-q_10.y();                        // local X
+      if (fabs(dv1) < 1.e-3) continue;                   // S1 line parallel to the S1 X-axis: slope undefined
+      double dydx_1 = (q_11.z()-q_10.z())/dv1;               // S1 slope in the S1 frame
+      if (p12_1 % 2 == 1) dydx_1 = -dydx_1;
+      double y_1_at0 = q_10.z() + dydx_1*(0.-q_10.y());     // S1 at local X=0 of S1
+
+      double dv2     = q_21.y()-q_20.y();                        // local X
+      if (fabs(dv2) < 1.e-3) continue;                     // S2 line parallel to the S1 X-axis: slope undefined
+      double dydx_2  = (q_21.z()-q_20.z())/dv2;               // S2 slope in the S1 frame
+      if (p12_2 % 2 == 1) dydx_2 = -dydx_2;
+      double y_2_at0 = q_20.z() + dydx_2*(0.-q_20.y());       // S2 at local X=0 of S1
+
+      TLOG(TLVL_DEBUG) << std::format("event {}:{}:{} : slot:{} p12_1:{:2} p12_2:{:2} dydx_1:{:10.5f} dydx_2:{:10.5f}",
+                                      fEvent->run(),fEvent->subRun(),fEvent->event(),
+                                      slot1,p12_1,p12_2,dydx_1,dydx_2);
+                                      
+      fHist->slot[slot1]->h_dydx_res[p12_2][p12_1]->Fill(dydx_2 - dydx_1);
+      fHist->slot[slot1]->h_dy_res  [p12_2][p12_1]->Fill(y_2_at0 - y_1_at0);
+    }
+  }
+
 }
 
 //-----------------------------------------------------------------------------

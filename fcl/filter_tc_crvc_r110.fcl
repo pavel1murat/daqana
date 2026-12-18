@@ -110,7 +110,7 @@ physics : {
             selectionType   : "tc_crvc"
             tcCollTag       : "TimeCluster"
             maxDt           : 500   ## ns
-            minNTcHits      :  15
+            minTcNHits      :  15
             minNGoodCrvc    :   1
             minNGoodTc      :   1
         }

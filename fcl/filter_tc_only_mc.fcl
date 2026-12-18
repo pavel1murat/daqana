@@ -114,7 +114,7 @@ physics : {
         DaqanaFilter : { @table::daqana.filters.DaqanaFilter
             tcCollTag       : "TimeCluster"
             selectionType   : "tc_only"
-            minNTcHits      : 10
+            minTcNHits      : 10
             minTcPlaneNumber: 30           ## station 15 TC only
             maxTcPlaneNumber: 31
             minNGoodTc      :  1

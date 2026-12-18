@@ -390,24 +390,30 @@ public:
       std::cout << std::format("PSegFinder.bit_09: N(time clusters): {}\n",ntc);
       for (int icl = 0; icl < ntc; ++icl) {
         auto const& timeCluster = tcColl_->at(icl);
-        mf::LogVerbatim("PSegFinder") << "Time cluster " << icl
-                                      << " nhits=" << timeCluster.nhits()
-                                      << " t0   =" << timeCluster.t0().t0()
-                                      << " t0err=" << timeCluster.t0().t0Err()
-                                      << " pos=(" << timeCluster.position().X() << ","
-                                      << timeCluster.position().Y() << ","
-                                      << timeCluster.position().Z() << ")";
-
+        std::cout <<  "Time cluster " << icl
+                  << " nhits=" << timeCluster.nhits()
+                  << " t0   =" << timeCluster.t0().t0()
+                  << " t0err=" << timeCluster.t0().t0Err()
+                  << " pos=(" << timeCluster.position().X() << ","
+                  << timeCluster.position().Y() << ","
+                  << timeCluster.position().Z() << ")"
+                  << std::endl;
+ 
+        std::cout << std::format(" index  plane panel layer straw  time  driftTime    eDep        x          y         z\n");
         for (auto hitIndex : timeCluster.hits()) {
-          auto const& comboHit = chColl_->at(hitIndex);
-          mf::LogVerbatim("PSegFinder") << "  hit " << hitIndex
-                                        << " plane=" << comboHit.strawId().plane()
-                                        << " panel=" << comboHit.strawId().panel()
-                                        << " layer=" << comboHit.strawId().layer()
-                                        << " straw=" << comboHit.strawId().straw()
-                                        << " time=" << comboHit.time()
-                                        << " driftTime=" << comboHit.driftTime()
-                                        << " edep=" << comboHit.energyDep();
+          auto const& ch = chColl_->at(hitIndex);
+          std::cout << std::format(" {:5d} {:5d} {:5d} {:2d} {:2d} {:10.3f} {:10.3f} {:10.5f} {:10.3f} {:10.3f} {:10.3f}\n",
+                                   hitIndex,
+                                   ch.strawId().plane(),
+                                   ch.strawId().panel(),
+                                   ch.strawId().layer(),
+                                   ch.strawId().straw(),
+                                   ch.time(),
+                                   ch.driftTime(),
+                                   ch.energyDep(),
+                                   ch.pos().x(),
+                                   ch.pos().y(),
+                                   ch.pos().z());
         }
       }
     }
