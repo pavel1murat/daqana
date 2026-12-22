@@ -204,8 +204,9 @@ double SegmentFit2::Tau(double A) {
   if (!converged && fgDebugMode) {
     std::cout << std::format("-- SegmentFit2::{}:{} tau solve not converged at A:{:10.5f}\n",__func__,__LINE__,A);
   }
-  fTauSeed = tau;
-  return tau;
+  // 2026-12-22: ad-hoc
+  fTauSeed = tau-0.25;
+  return fTauSeed;
 }
 
 //-----------------------------------------------------------------------------

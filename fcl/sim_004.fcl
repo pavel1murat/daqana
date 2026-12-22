@@ -59,11 +59,11 @@ physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
     chCollTag       : "SimHits"
     tcCollTag       : "TimeCluster"
     interactiveMode : 0 ## 1 ## 1
-#    debugEvent      : "125470:0:24"
-    debugMode       : true ## false ## true ##
-    debugBits       : [
+    #    debugEvent      : "125470:0:24"
+    debugMode       : false ## true
+    debugBits       : [ 
                        ## "bit_09:1",
-                       # "bit_10:1",
+                       "bit_10:1",
                        # "bit_11:1",
                        "bit_12:1"        ## events with segment chi2d > 10
                       ]
@@ -72,7 +72,8 @@ physics.producers.PSegFinder : { @table::daqana.producers.PSegFinder
 # default : 66 un/ns
 #------------------------------------------------------------------------------
     fitType         : 1
-    t2d_vDrift      : 66.e-3 ## 58.e-3
+#    t2d_vDrift      : 66.e-3 ## 58.e-3
+    t2d_vDrift      : 63.e-3 ## 58.e-3
     t2d_timeOffset  : 0.    ## 
     t2d_uDrift      : 0.    ## start from the linear hypothesis
     #     t2d_uDrift      : -0.2e-3 ## 0.    ## 0.1e-3     # um/ns^2 small quadratic corrections

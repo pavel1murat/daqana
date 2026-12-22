@@ -13,7 +13,7 @@ daqana : {
             fitType         : 1        ## 1: SegmentFit (linear), 2: SegmentFit2 (R = V*t + U*t^2)
             t2d_uDrift      : 0.       ## U in mm/ns^2, used by fitType 2 only
             unbiasedResiduals : false  ## compute SegmentHit::fUbdr (refit without each hit); extra cost
-            minRadius       : 0.3      ## mm: hits with drift radius below this are excluded from the fit
+            minHitRadius    : 0.3      ## mm: hits with drift radius below this are excluded from the fit
             debugEvent      : ""       ## run:subrun:event; when reached, interactiveMode is set to 1. Empty: off
             maxSignPasses   : 0        ## drift-sign reassignment passes after the final fit (0: off)
             fitTolA         : 1.e-6    ## fit convergence: |da| tolerance
@@ -73,7 +73,7 @@ daqana : {
             x0        : 0.          ## mean X0 of the simulated segment, mm
             sigX0     : 0.          ## X0 half-range (uniform), mm; 0: fixed
             hitSigmaR : 0.          ## drift radius resolution, mm
-            seed      : 12345
+            seed      : 12345       ## seed random number of the hit simulator
         }
     }
     

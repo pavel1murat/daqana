@@ -1,10 +1,13 @@
 ///////////////////////////////////////////////////////////////////////////////
 #include "daqana/alg/SimPanel.hh"
 
+#include "TRACE/trace.h""
+#define TRACE_NAME "SimPanel"
+
 namespace mu2e {
 
 //-----------------------------------------------------------------------------
-// initialize the geometry of the panel with the given Minnesota ID:
+// initialize geometry of the panel with given Minnesota ID:
 //  - TrackerPanelMap translates MnID into the offline indices (unique plane, panel)
 //  - the straws are taken from the Tracker geometry and converted into the panel
 //    frame UVW: U along the straw, V across the straws (radially outward), W normal
@@ -37,10 +40,8 @@ namespace mu2e {
       CLHEP::Hep3Vector p = dsToPanel*straw.getMidPoint();
       Straw_t s{straw.id(), p.y(), p.z(), 0., 0, 0, straw.getMidPoint()};
       fStraws.push_back(s);
-      if (fDebugMode & 0x4) {
-        std::cout << std::format("[SimPanel::Init] is:{:2d} layer:{} num:{:2d} x:{:10.3f} y:{:10.3f}\n",
-                                 is,straw.id().layer(),straw.id().straw()/2,s.fX,s.fY);
-      }
+      TLOG(TLVL_DEBUG) << std::format("[SimPanel::Init] is:{:2d} layer:{:d} num:{:2d} x:{:10.3f} y:{:10.3f}\n",
+                                      is,straw.id().layer(),straw.id().straw()/2,s.fX,s.fY);
     }
     return 0;
   }
@@ -49,6 +50,9 @@ namespace mu2e {
 // the simulated line: a fixed line for each event, BeamMode=1 gives the parameters of the odd-reco study
 //-----------------------------------------------------------------------------
   SimPanel::Line_t SimPanel::line(int BeamMode) {
+    if (fFlat == nullptr) {
+      throw cet::exception("CONFIG") << "SimPanel::line: no random number engine, call SetEngine first\n";
+    }
     Line_t l{};
     l.fT0   = 1000.;
     
@@ -59,7 +63,7 @@ namespace mu2e {
                                         // dy/dx = fDyDx0 + U(-fMaxDyDx,fMaxDyDx), redrawn until |dy/dx| > fMinDyDx
       int ntry = 0;
       do {
-        l.fDyDx = fDyDx0 + fMaxDyDx*(2*fRn3.Rndm()-1);
+        l.fDyDx = fDyDx0 + fMaxDyDx*(2*fFlat->fire()-1);
         if (++ntry > 1000) {
           throw cet::exception("CONFIG") << "SimPanel::line: no slope with |dy/dx| > " << fMinDyDx
                                          << " in [" << fDyDx0-fMaxDyDx << "," << fDyDx0+fMaxDyDx << "]\n";
@@ -67,33 +71,35 @@ namespace mu2e {
       } while (fabs(l.fDyDx) <= fMinDyDx);
     }
     l.fX0   = fX0Mean;                    // the line passes through (X0,Y0=0)
-    if (fSigX0 > 0) l.fX0 += fSigX0*(2*fRn3.Rndm()-1);
+    
+    if (fSigX0 > 0) l.fX0 += fSigX0*(2*fFlat->fire()-1);
     l.fY0   = 0.;
     
     if (BeamMode == 1) {
-      // these parameters lead to odd reco
+                                        // these parameters lead to odd reco
       l.fY0   = -22.94303316;
       l.fDyDx = 0.4;
       l.fT0   = 0.;
       l.fX0   = 0.;                       // here fY0 is y(x=0)
     }
     
-    l.fNx  = 1./sqrt(1+l.fDyDx*l.fDyDx);
-    l.fNy  = l.fDyDx*l.fNx;
+    l.fNx  =  1./sqrt(1+l.fDyDx*l.fDyDx);
+    l.fNy  =  l.fDyDx*l.fNx;
     l.fNux = -l.fNy;
-    l.fNuy = l.fNx;
+    l.fNuy =  l.fNx;
     
-    if (fDebugMode & 0x1) {
-      std::cout << std::format("SimPanel::line: fX0:{:12.6f} fY0:{:14.8f} fDyDx:{:14.8f} fT0:{:14.8f} nx:{:10.6f} ny:{:10.6f}\n",
-                               l.fX0,l.fY0,l.fDyDx,l.fT0,l.fNx,l.fNy);
-    }
+    TLOG(TLVL_DEBUG+1) << std::format("LINE: fX0:{:12.6f} fY0:{:14.8f} fDyDx:{:14.8f} fT0:{:14.8f} nx:{:10.6f} ny:{:10.6f}\n",
+                                      l.fX0,l.fY0,l.fDyDx,l.fT0,l.fNx,l.fNy);
     return l;
   }
 
 //-----------------------------------------------------------------------------
 double SimPanel::SmearRadius(double R) {
   if (fHitSigmaR <= 0) return R;
-  double r = R+fRn3.Gaus(0.,fHitSigmaR);
+  if (fGauss == nullptr) {
+    throw cet::exception("CONFIG") << "SimPanel::SmearRadius: no random number engine, call SetEngine first\n";
+  }
+  double r = R+fGauss->fire(0.,fHitSigmaR);
   return (r > 0) ? r : 0.;
 }
 
@@ -116,10 +122,8 @@ double SimPanel::SmearRadius(double R) {
         s.fDrs  = (dr > 0) ? 1 : -1;
         
         fHitStraws.push_back(&s);
-        if (fDebugMode & 0x2) {
-          std::cout << std::format("-- SimPanel::SimulateHits: hit straw:{:2d} x0:{:10.3f}  y0:{:10.3f} doca:{:10.3f}\n",
-                                   s.id.straw(),s.fX,s.fY,s.fDoca);
-        }
+        TLOG(TLVL_DEBUG+1) << std::format("straw:{:2d} x0:{:10.3f}  y0:{:10.3f} dr:{:10.3f} s.fDoca:{:10.3f} s.fDrs:{:2d}\n",
+                                          s.id.straw(),s.fX,s.fY,dr,s.fDoca,s.fDrs);
       }
     }
     return 0;

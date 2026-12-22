@@ -20,6 +20,8 @@
 #include "TCanvas.h"
 #include "TArc.h"
 #include "TLine.h"
+#include "TLatex.h"
+#include "TArrow.h"
 #include "TMarker.h"
 #include <cctype>
 #include <algorithm>
@@ -92,7 +94,7 @@ public:
     , fitType_       (config().fitType())
     , unbiasedResiduals_(config().unbiasedResiduals())
     , maxSignPasses_   (config().maxSignPasses())
-    , minRadius_      (config().minRadius())
+    , minHitRadius_      (config().minHitRadius())
     , fitIterations_   (config().fitIterations())
     , fitTolA_         (config().fitTolA())
     , fitTolTau_       (config().fitTolTau())
@@ -206,7 +208,7 @@ public:
    chColl_             = chHandle.product();
    tcColl_             = event.getValidHandle<TimeClusterCollection>(tcCollTag_).product();
 
-    // print the input time clusters with all their ComboHits
+    // bit[11] turns on fit and segment debugs
    if (debugMode_ and (debugBit_[11] > 0)) {
      TrkSegment::fgDebugMode = 1;
      SegmentFit::fgDebugMode = 1;
@@ -241,7 +243,8 @@ public:
           segments_.push_back(&segment);
         }
         // a segment hit gets its straw ID assigned on construction
-        segment.fListOfHits.emplace_back(SegmentHit(hitIndex,sid));
+        SegmentHit hit(hitIndex,sid);
+        segment.AddHit(hit);
       }
     }
 
@@ -330,7 +333,7 @@ public:
       else               fitter = std::make_unique<SegmentFit2>(segment);
       fitter->SetUnbiasedResiduals(unbiasedResiduals_);
       fitter->SetMaxSignPasses(maxSignPasses_);
-      fitter->SetMinRadius(minRadius_);
+      fitter->SetMinHitRadius(minHitRadius_);
       fitter->SetTolerances(fitTolA_, fitTolTau_);
       fitter->DefineDriftDirections();
       if (debugMode_ and (debugBit_[8] > 0)) segment->print("after drift-sign assignment");
@@ -578,6 +581,56 @@ public:
       line->SetLineColor(kGreen+2);
       line->SetLineWidth(2);
       line->Draw();
+    }
+
+    // axes of the local fit system: its origin is the middle of the segment (XMean,YMean), which is (0,0) of the plot
+    // frame; horizontal axis = fit y (local z), vertical axis = fit x (local y). The lines run across the viewport
+    // (ROOT clips them to the pad), the labels sit at the + ends of the visible part of the axes
+    double h0 = 0.;
+    double v0 = 0.;
+    double hlo = hc-xhalf, hhi = hc+xhalf;
+    double vlo = xc-yhalf, vhi = xc+yhalf;
+
+    TLine* zaxis = new TLine(hlo,v0,hhi,v0);
+    zaxis->SetLineColor(kGray+2);
+    zaxis->SetLineStyle(2);
+    zaxis->Draw();
+    TLine* yaxis = new TLine(h0,vlo,h0,vhi);
+    yaxis->SetLineColor(kGray+2);
+    yaxis->SetLineStyle(2);
+    yaxis->Draw();
+
+    // arrows along the + directions of the axes, starting at the origin (only if the axis is inside the viewport)
+    double alen = 0.15*(vhi-vlo);
+    if (v0 >= vlo and v0 <= vhi) {
+      TArrow* az = new TArrow(h0,v0,std::min(h0+alen,hhi),v0,0.015,"|>");
+      az->SetLineColor(kGray+2);
+      az->SetFillColor(kGray+2);
+      az->SetLineWidth(2);
+      az->Draw();
+    }
+    if (h0 >= hlo and h0 <= hhi) {
+      TArrow* ay = new TArrow(h0,v0,h0,std::min(v0+alen,vhi),0.015,"|>");
+      ay->SetLineColor(kGray+2);
+      ay->SetFillColor(kGray+2);
+      ay->SetLineWidth(2);
+      ay->Draw();
+    }
+
+    TLatex label;
+    label.SetTextSize(0.03);
+    label.SetTextColor(kGray+2);
+    label.SetTextAlign(31);                                      // right-adjusted, bottom
+    label.DrawLatex(hhi-0.02*(hhi-hlo),std::clamp(v0,vlo,vhi)+0.01*(vhi-vlo),"y_{fit}");
+    label.SetTextAlign(13);                                      // left-adjusted, top
+    label.DrawLatex(std::clamp(h0,hlo,hhi)+0.02*(hhi-hlo),vhi-0.01*(vhi-vlo),"x_{fit}");
+
+    // origin marker, if inside the viewport
+    if (h0 >= hlo and h0 <= hhi and v0 >= vlo and v0 <= vhi) {
+      TMarker* origin = new TMarker(h0,v0,24);
+      origin->SetMarkerColor(kGray+2);
+      origin->SetMarkerSize(1.);
+      origin->Draw();
     }
 
     canvas->Modified();

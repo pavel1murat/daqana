@@ -11,11 +11,15 @@
 #define __daqana_alg_SimPanel_hh__
 
 #include <cmath>
+#include <cstdint>
 #include <format>
 #include <iostream>
+#include <memory>
 #include <vector>
 
-#include "TRandom3.h"
+#include "CLHEP/Random/RandomEngine.h"
+#include "CLHEP/Random/RandFlat.h"
+#include "CLHEP/Random/RandGauss.h"
 
 #include "CLHEP/Vector/ThreeVector.h"
 #include "cetlib_except/exception.h"
@@ -59,7 +63,10 @@ namespace mu2e {
     int fPanel;                             // offline panel number within the plane
     int fDebugMode = 0;
 
-    TRandom3 fRn3;
+                                            // random number generators, use the engine owned and seeded by the module
+    CLHEP::HepRandomEngine*           fEngine = nullptr;
+    std::unique_ptr<CLHEP::RandFlat>  fFlat;
+    std::unique_ptr<CLHEP::RandGauss> fGauss;
 
     double fDyDx0      = 0.4;               // mean slope of the simulated segment, dy/dx
     double fMaxDyDx    = 0.;                // half-range of the uniform slope variation around fDyDx0, event to event; 0: fixed slope
@@ -68,18 +75,25 @@ namespace mu2e {
     double fSigX0      = 0.;                // half-range of the uniform X0 variation, event to event, mm; 0: fixed X0
     double fHitSigmaR  = 0.;                // drift radius hitSigmaR (Gaussian), mm; 0: no smearing
 
-    void   Seed(long Seed) { fRn3.SetSeed(Seed); }
+//-----------------------------------------------------------------------------
+                                            // set the random number engine, owned (and seeded) by the caller, which has to
+                                            // outlive SimPanel
+    void     SetEngine(CLHEP::HepRandomEngine* Engine) {
+      fEngine = Engine;
+      fFlat   = std::make_unique<CLHEP::RandFlat >(*Engine);
+      fGauss  = std::make_unique<CLHEP::RandGauss>(*Engine);
+    }
                                             // smeared drift radius, truncated at 0
-    double SmearRadius(double R);
+    double   SmearRadius(double R);
                                             // initialize the panel geometry (straw coordinates in the panel frame:
                                             // fX=V across the straws, fY=W normal to the panel), call from beginRun
-    int Init(int MnID, Tracker const& Trk, TrackerPanelMap const& Tpm, int DebugMode = 0);
+    int      Init(int MnID, Tracker const& Trk, TrackerPanelMap const& Tpm, int DebugMode = 0);
     
-    Line_t  line(int BeamMode);
+    Line_t   line(int BeamMode);
     
-    int SimulateHits(Line_t const& Line);
+    int      SimulateHits(Line_t const& Line);
 
-    int NHitStraws() { return fHitStraws.size(); }
+    int      NHitStraws() { return fHitStraws.size(); }
 
     Straw_t* HitStraw(int I) { return fHitStraws[I]; }
     

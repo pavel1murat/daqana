@@ -7,6 +7,9 @@
 #include "cetlib_except/exception.h"
 #include "daqana/art_obj/TrkSegment.hh"
 
+#include "TRACE/trace.h"
+#define TRACE_NAME "TrkSegment"
+
 int TrkSegment::fgDebugMode(0);
 
 double const TrkSegment::fgRStraw  =  2.5;      // mm
@@ -121,7 +124,6 @@ int TrkSegment::InitHits(int DoTransform) {
   int rc(0);
 
   int nstraws = NStraws();
-  //  int n_hits  = NHitsWithComboHit();
 
   std::vector<int> drs (nstraws);         // drift signs
 //-----------------------------------------------------------------------------
@@ -180,7 +182,7 @@ int TrkSegment::InitHits(int DoTransform) {
         if (DoTransform) dz = dz*fTrkPanel->dsToPanel().rotation().zz();
 
         if (dz > 0) {
-          drs[last_i]      = -1; // those are uint16_t, so use sign+2
+          drs[last_i]      = -1;
           drs[i]           =  1;
         }
         else {
@@ -224,7 +226,7 @@ int TrkSegment::InitHits(int DoTransform) {
 
   if (fgDebugMode != 0) {
     std::cout << std::format(" i   sid   mask   ch_flag pl:pn:str               XYZ(M)                              XYZ(L)                 time    prtime  drs\n");
-    std::cout << std::format("-------------------------------------------------------------------------------------------------------------------------------\n");
+    std::cout << std::format("-----------------------------------------------\n");
   }
 
   fNGoodHits = 0;
@@ -253,10 +255,10 @@ int TrkSegment::InitHits(int DoTransform) {
 //-----------------------------------------------------------------------------
     CLHEP::Hep3Vector     posl = ch->posCLHEP();
     if (DoTransform) {
-      posl            = fTrkPanel->dsToPanel()*posl;
+      posl          = fTrkPanel->dsToPanel()*posl;
     }
-    sgh->wx          = posl.y();
-    sgh->wy          = posl.z();
+    sgh->wx         = posl.y();
+    sgh->wy         = posl.z();
     sgh->drs        = drs[i];
     sgh->sign_fixed = 0;
     sgh->fChi2      = -1.;
@@ -368,31 +370,12 @@ double TrkSegment::Chi2() {
 }
 
 //-----------------------------------------------------------------------------
-// set new parameters and recalculate chi2
-//-----------------------------------------------------------------------------
-void  TrkSegment::UpdateParameters(double DyDx, double Y0, double T0, double Chi2Dof) {
-  fPar.a   = DyDx;
-  fPar.b   = Y0;
-  fPar.nx  =  1.  /sqrt(1+DyDx*DyDx);
-  fPar.ny  =  DyDx/sqrt(1+DyDx*DyDx);
-  fPar.tau = T0;
-
-  if (Chi2Dof >= 0) {
-    fPar.chi2dof = Chi2Dof;
-  }
-  else {
-    fPar.chi2dof = Chi2();
-  }
-}
-
-
-//-----------------------------------------------------------------------------
 // find line tangent to two circles defined by the two hits with known drift signs
 // the segment fT0 is expected to be defined
 //-----------------------------------------------------------------------------
 int TrkSegment::DefineTangentLine() {
   int rc(0);
-  if (fgDebugMode) std::cout << std::format("-- TrkSegment::{}: BEGIN\n",__func__);
+  TLOG(TLVL_DEBUG+1) << std::format("-- START");
 //-----------------------------------------------------------------------------
 // 
 //-----------------------------------------------------------------------------
@@ -422,11 +405,11 @@ int TrkSegment::DefineTangentLine() {
   int nstraws = NStraws();
   for (int i=0; i<nstraws; i++) {
     SegmentHit* sgh = Hit(i);
-    if (sgh->IsGood() != 1)              continue;
+    if (sgh->IsGood() != 1) continue;
     t0          += sgh->ComboHit()->correctedTime();
     n_good_hits += 1;
   }
-                                         // in principle, this approximation for T0 should be good enough
+  // in principle, this approximation for T0 should be good enough
   t0 = t0/(n_good_hits+1.e-12) - fTMean;
 //-----------------------------------------------------------------------------
 // make sure t0 is not larger than the smallest measured time
@@ -436,6 +419,9 @@ int TrkSegment::DefineTangentLine() {
     if (sgh->IsGood() != 1)              continue;
     if (t0 > sgh->t) t0 = sgh->t;
   }
+  
+  // 2026-12-22 : ad-hoc correction
+  // t0 = t0 - 3;
 
 
   double r1    = R(p1,t0);
@@ -485,7 +471,9 @@ int TrkSegment::DefineTangentLine() {
 }
 
 //-----------------------------------------------------------------------------
-void TrkSegment::print(const char* Message, std::ostream& Stream) {
+// for simulated hits, use hit _xyWeight to store the simulated hit radial displacement dR
+//-----------------------------------------------------------------------------
+void TrkSegment::print(const char* Message, std::ostream& Stream) const {
 
   Stream << "-----------------------------------------------------------------------------------------------";
   Stream << std::endl
@@ -501,14 +489,14 @@ void TrkSegment::print(const char* Message, std::ostream& Stream) {
          << std::format("DyDx:{:10.5f} Y0:{:10.5f} Nx:{:10.5f} Ny:{:10.5f} T0:{:10.3f} chi2/DOF:{:8.3f}\n",
                         fPar.a,fPar.b,fPar.nx,fPar.ny,fPar.tau+fTMean,fPar.chi2dof);
 
-  Stream << std::format(" i   sid  pnl:str  mask   ch_mask       x      y        t      time      tprop  tdrift   radius drs      dR        doca     sigr    chi2 fixed\n");
-  Stream <<             "----------------------------------------------------------------------------------------------------------------------------------------------\n" ;
+  Stream << std::format(" i   sid  pnl:str  mask   ch_mask       x      y        t      time       tprop  tdrift  radius drs      doca    abs(dR)      SimdR    sigr     chi2 fixed\n");
+  Stream <<             "----------------------------------------------------------------------------------------------------------------------------------------------------------\n" ;
   double t0 = fPar.T0();
   for (int i=0; i<nstraws; i++) {
     SegmentHit* sgh = Hit(i);
     const mu2e::ComboHit* ch = sgh->ComboHit();
     if (ch == nullptr) {
-      Stream << std::format("{:2d}        {:2}:{}:{:2} 0x{:04x}            {:8.3f} {:6.3f}                                                        {:12.4f}\n",
+      Stream << std::format("{:2d}        {:2}:{}:{:2} 0x{:04x}            {:8.3f} {:6.3f}                                    {:33.4f}\n",
                             i,fPlane,fPanel,sgh->fStraw,sgh->fMask,sgh->wx,sgh->wy,sgh->fDoca);
       continue;
     }
@@ -519,8 +507,26 @@ void TrkSegment::print(const char* Message, std::ostream& Stream) {
     Stream << std::format(" {:8.3f} {:6.3f} {:7.3f} {:10.3f} {:8.3f} {:7.3f} {:7.3f} {:2d}",
                           sgh->wx,sgh->wy,sgh->t,ch->time(),ch->propTime(),
                           DriftTime(sgh,t0),R(sgh,t0),sgh->drs);
-    Stream << std::format(" {:10.4f} {:10.4f} {:7.3f} {:8.2f} {:5d}",
-                          Dr(sgh,&fPar),Doca(sgh,&fPar),sgh->fSigmaR,sgh->fChi2,sgh->sign_fixed)
+    Stream << std::format(" {:10.4f} {:10.4f} {:10.4f} {:7.3f} {:8.2f} {:5d}",
+                          Doca(sgh,&fPar),AbsDr(sgh,&fPar),ch->_xyWeight,sgh->fSigmaR,sgh->fChi2,sgh->sign_fixed)
            << std::endl;
+  }
+}
+
+//-----------------------------------------------------------------------------
+// set new parameters and recalculate chi2
+//-----------------------------------------------------------------------------
+void  TrkSegment::UpdateParameters(double DyDx, double Y0, double T0, double Chi2Dof) {
+  fPar.a   = DyDx;
+  fPar.b   = Y0;
+  fPar.nx  =  1.  /sqrt(1+DyDx*DyDx);
+  fPar.ny  =  DyDx/sqrt(1+DyDx*DyDx);
+  fPar.tau = T0;
+
+  if (Chi2Dof >= 0) {
+    fPar.chi2dof = Chi2Dof;
+  }
+  else {
+    fPar.chi2dof = Chi2();
   }
 }

@@ -91,7 +91,8 @@ public:
   };
 
   struct SegPar_t {
-    float x;
+    float ddydx;
+    float dt0;
   };
 
   struct SlotPar_t {
@@ -203,8 +204,9 @@ public:
   void fill_slot_histograms(SlotHist_t* Hist, const TrkSegment* Seg, SlotPar_t* SlotP);
   void fill_histograms();
 
-  void print(int DebugBit);
+  void Debug(int DebugBit);
 };
+
 
 //-----------------------------------------------------------------------------
 ReadTrkSegments::ReadTrkSegments(Parameters const& config) :
@@ -561,12 +563,9 @@ void ReadTrkSegments::beginRun(art::Run const& ArtRun) {
     Hist->h_nhits_all->Fill(Seg->NHitsWithComboHit());
     Hist->h_chi2d_all->Fill(Seg->Chi2Dof());
     Hist->h_dydx_all->Fill(Seg->DyDx());
-    if (fSimTs != nullptr) {
-      float ddydx = Seg->DyDx()-fSimTs->DyDx();
-      float dt0   = Seg->t0_rec()-fSimTs->t0_rec();
-      Hist->h_ddydx_all->Fill(ddydx);
-      Hist->h_dt0_all->Fill(dt0);
-    }
+                                        // residuals from MC
+    Hist->h_ddydx_all->Fill(SegP->ddydx);
+    Hist->h_dt0_all->Fill(SegP->dt0);
   }
 
 //-----------------------------------------------------------------------------
@@ -577,7 +576,7 @@ void ReadTrkSegments::fill_histograms() {
 
   for (int is=0; is<fNTs; ++is) {
     TrkSegment const* seg = &fListOfSegments.at(is);
-    SegPar_t* segp = &fSegPar[is];
+    SegPar_t*        segp = &fSegPar[is];
     int p216 = seg->P216();
     fill_seg_histograms(fHist->seg[0],seg,segp);
     int nh = seg->NHitsWithComboHit();
@@ -764,6 +763,7 @@ void ReadTrkSegments::fill_histograms() {
 //-----------------------------------------------------------------------------
 void ReadTrkSegments::analyze(art::Event const& event) {
 
+  fEvent          = &event;
   fTrackerStatus  = fTrackerStatusH.getPtr(event.id());
 
   if (fSimTsCollTag != "") {
@@ -772,9 +772,7 @@ void ReadTrkSegments::analyze(art::Event const& event) {
     fSimTs     = &fSimTsColl->at(0);
   }
   auto const segH = event.getValidHandle<TrkSegmentCollection>(fTsCollTag);
-
-  fEvent = &event;
-  
+ 
                                         // read the ComboHits explicitly, the segment hits refer to them
   art::InputTag const chCollTag = comboHitTagOf(segH,event);
   auto          const chH       = event.getValidHandle<mu2e::ComboHitCollection>(chCollTag);
@@ -792,7 +790,29 @@ void ReadTrkSegments::analyze(art::Event const& event) {
     fListOfSegments.push_back(seg);
   }
 //-----------------------------------------------------------------------------
-// find close in time 6 hit segments - brute force
+// calculate additional segment parameters
+//-----------------------------------------------------------------------------
+  fSegPar.resize(fNTs);
+  for (int i=0; i<fNTs; ++i) {
+    TrkSegment* seg = &fListOfSegments[i];
+    SegPar_t*   sp  = &fSegPar[i];
+    sp->ddydx = 1.e6;
+    sp->dt0   = 1.e6;
+    
+    if (fSimTs != nullptr) {
+      sp->ddydx = seg->DyDx()-fSimTs->DyDx();
+      sp->dt0   = seg->t0_rec()-fSimTs->t0_rec();
+      if (sp->dt0 > 3) {
+        TLOG(TLVL_DEBUG) << std::format("event: {}:{}:{} dt0:{:10.3f}",
+                                        fEvent->run(),fEvent->subRun(),fEvent->event(),
+                                        sp->dt0);
+        seg->print("large dt0");
+        // fSimTs->print("simulated segment");
+      }
+    }
+  }
+//-----------------------------------------------------------------------------
+// find close in time (< 25 ns) segments - brute force
 //-----------------------------------------------------------------------------
   std::vector<int> n_ts_close(fNTs,0);
   fNTsClose = 0;
@@ -818,7 +838,7 @@ void ReadTrkSegments::analyze(art::Event const& event) {
   }
   fNTs6 = fListOfTs6.size();
 //-----------------------------------------------------------------------------
-// find close in time 6 hit segments - brute force
+// and find close in time 6 hit segments - same brute force
 //-----------------------------------------------------------------------------
   std::vector<int> n_ts6_close(fNTs6,0);
   fNTs6Close = 0;
@@ -835,13 +855,12 @@ void ReadTrkSegments::analyze(art::Event const& event) {
   }
   
   if (fDebugMode and (debugBit_[3] == 1)) {
-    print(3);
+    Debug(3);
   }
   
   fChColl = chH.product();
 
   fEvtPar.resize(1);
-  fSegPar.resize(fNTs);
 
   if (fDebugMode and debugBit_[4]) {
     std::cout << std::format("[ReadTrkSegments] event {} run {} nsegments {}\n", event.event(), event.run(), fNTs);
@@ -850,7 +869,7 @@ void ReadTrkSegments::analyze(art::Event const& event) {
 }
 
 //-----------------------------------------------------------------------------
-  void ReadTrkSegments::print(int DebugBit) {
+  void ReadTrkSegments::Debug(int DebugBit) {
 
     if (not fDebugMode) return;
     

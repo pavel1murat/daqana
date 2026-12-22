@@ -370,15 +370,20 @@ class SubmitJob:
         fcl_text = re.sub(r'#.*$', '', fcl_text, flags=re.MULTILINE)
         source = re.search(r'\bsource\s*:\s*\{([^}]*)\}', fcl_text, re.DOTALL)
         return bool(source and re.search(
-            r'\bmodule_type\s*:\s*"?EmptyEvents?\b', source.group(1)))
+            r'\bmodule_type\s*:\s*"?EmptyEvent\b"?', source.group(1)))
 
     def resolve_inputs(self,args,empty_events=False):
         input_dsid = args.idsid
         run_number = args.run if args.run is not None else None
 
-        # EmptyEvents does not consume dataset input files; keep the dataset ID
-        # for output naming, but do not resolve its samdfc file list.
-        if (empty_events and args.idsid):
+        # EmptyEvent does not consume input files: --idsid is used only for the output
+        # file naming, the input file options are ignored and no file list is formed.
+        if (empty_events):
+            for opt, value in (('--Source', args.Source), ('--source', args.source),
+                               ('--files', args.files), ('--nfiles', args.nfiles)):
+                if (value):
+                    logger.warning(f'{opt} {value} is ignored: the input module is EmptyEvent')
+            args.Source = args.source = args.files = args.nfiles = None
             return input_dsid, run_number, None
 
         if (args.source):

@@ -70,23 +70,27 @@ public:
 
   void Clear();
 
+  void         AddHit(SegmentHit& Hit) {fListOfHits.emplace_back(Hit);  }
+
   SegmentHit*  Hit(int I) const { return (SegmentHit*) &fListOfHits[I]; }
 
-  // this is a list of all straws in between the first and the last hits, some straws could be empty
+                                        // this is a list of all straws in between the first
+                                        // and the last hits, some straws could be empty
+
   int          NStraws()    const { return fListOfHits.size(); }
 
                                         // set the ComboHit of each hit from its index in the collection;
                                         // a null collection clears the pointers
-  void setComboHits(mu2e::ComboHitCollection const* Hits);
+  void         setComboHits(mu2e::ComboHitCollection const* Hits);
   
-  int  NGoodHits        () const { return fNGoodHits; }
-  int  NHitsWithComboHit() const;
+  int          NGoodHits        () const { return fNGoodHits; }
+  int          NHitsWithComboHit() const;
                                         // one hit per straw between the first and the last hit (hits sorted by straw);
                                         // a straw without a ComboHit gets a hit with fIndex=-1
   void fillMissingStraws();
                                         // rotate by default (DoTransform=1)
 
-  int InitHits(int DoTransform = 1);
+  int  InitHits(int DoTransform = 1);
 
                                         // any set bit marks the hit as bad, so far use 'dead'
 
@@ -182,6 +186,17 @@ public:
     double dr     = (par->X0()-Pt->wx)*par->Nux()+(par->Y0()-Pt->wy)*par->Nuy() - rdrift*Pt->drs; // 
     return dr;
   }
+  
+  // mostly, for debugging
+  double AbsDr(const SegmentHit* Pt, const Par_t* Par = nullptr) const {
+    const Par_t* par(Par);
+    if (par == nullptr) par = &fPar;
+
+    double rdrift = R(Pt,par->T0());
+    double sdoca  = (par->X0()-Pt->wx)*par->Nux()+(par->Y0()-Pt->wy)*par->Nuy();
+    double drho   = rdrift-fabs(sdoca);
+    return drho;
+  }
 
   int      DefineTangentLine();
                                         // recalculate chi2 - don't have a formula for that 
@@ -191,7 +206,7 @@ public:
                                         // if Chi2Dof=-1, recalculate chi2
   void     UpdateParameters(double DyDx, double Y0, double T0, double Chi2Dof = -1);
 
-  void     print   (const char* Message = nullptr, std::ostream& Stream = std::cout);
+  void     print   (const char* Message = nullptr, std::ostream& Stream = std::cout) const;
 
 };
 

@@ -26,43 +26,6 @@ int SegmentFitBase::fgDebugBits[100] = {};
 // and the sums built from the stored doca (r_doca = doca - s_i*fR), which is what the log shows.
 // Units of the sums: um.
 //-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
-// true once DefineDriftDirections has assigned a sign to every good hit (not during its trial fits)
-//-----------------------------------------------------------------------------
-//-----------------------------------------------------------------------------
-// hits with a drift radius below fMinRadius are excluded from the fit. The radius is recomputed at
-// every fit iteration from the tau of the previous iteration, so a hit can enter or leave the fit.
-// Same radius model as the fit residual: R = V*u + U*u^2, u = t - tau.
-//-----------------------------------------------------------------------------
-int SegmentFitBase::UpdateMinRadiusMask(double Tau) {
-  int    nchg(0);
-  double vd = SegmentHit::fgVDrift;
-  double ud = SegmentHit::fgUDrift;
-  for (int i = 0; i < fSegment->NStraws(); i++) {
-    SegmentHit* pt  = fSegment->Hit(i);
-    bool        was = (pt->fMask & TrkSegment::kSmallRadiusBit) != 0;
-    double      u   = pt->t - Tau;
-    double      R   = vd*u + ud*u*u;
-    bool        out = (R < fMinRadius);
-    if (out != was) nchg++;
-    if (out) pt->fMask |=  TrkSegment::kSmallRadiusBit;
-    else     pt->fMask &= ~TrkSegment::kSmallRadiusBit;
-  }
-  return nchg;
-}
-
-void SegmentFitBase::ClearMinRadiusMask() {
-  for (int i = 0; i < fSegment->NStraws(); i++) fSegment->Hit(i)->fMask &= ~TrkSegment::kSmallRadiusBit;
-}
-
-bool SegmentFitBase::SignsDefined() const {
-  for (int i = 0; i < fSegment->NStraws(); i++) {
-    SegmentHit* pt = fSegment->Hit(i);
-    if (pt->IsGood() == 1 and pt->drs == 0) return false;
-  }
-  return true;
-}
-
 void SegmentFitBase::CheckStationarity(const char* Where) const {
   const TrkSegment::Par_t& p = fSegment->fPar;
   double a   = p.a;
@@ -107,6 +70,15 @@ void SegmentFitBase::CheckStationarity(const char* Where) const {
 }
 
 //-----------------------------------------------------------------------------
+void SegmentFitBase::ClearMinRadiusMask() {
+  int ns =  fSegment->NStraws();
+  for (int i = 0; i <ns; i++) {
+    SegmentHit* hit = fSegment->Hit(i);
+    hit->fMask &= ~TrkSegment::kSmallRadiusBit;
+  }
+}
+
+//-----------------------------------------------------------------------------
 int SegmentFitBase::DefineDriftDirections(const TrkSegment::Par_t* Pin) {
   ClearMinRadiusMask();               // trial fits below set it again
 //-----------------------------------------------------------------------------
@@ -115,9 +87,7 @@ int SegmentFitBase::DefineDriftDirections(const TrkSegment::Par_t* Pin) {
   int sgn[4][2] = {{-1,-1}, {-1,1}, {1,-1}, {1,1}};
   int ifirst(-1), ilast(-1);
 
-  if (fgDebugMode != 0) {
-    std::cout << std::format("-- SegmentFit::{}:{} START\n",__func__,__LINE__);
-  }
+  TLOG(TLVL_DEBUG+1) << std::format("-- START");
 
   int nhits = fSegment->NStraws();
   for (int i=0; i<nhits; ++i) {
@@ -140,6 +110,7 @@ int SegmentFitBase::DefineDriftDirections(const TrkSegment::Par_t* Pin) {
   pt[0] = fSegment->Hit(ifirst);
   pt[1] = fSegment->Hit(ilast );
 
+  int    nit(1);
   int    ibest(-1);
   double chi2_best(1.e12);
                                         // initial parameters
@@ -155,11 +126,9 @@ int SegmentFitBase::DefineDriftDirections(const TrkSegment::Par_t* Pin) {
     pt[0]->drs = sgn[i][0];
     pt[1]->drs = sgn[i][1];
 
-    if (fgDebugMode != 0) {
-      TLOG(TLVL_INFO) << std::format(" ifirst:{} ilast:{} signs: {}:{}",ifirst,ilast,pt[0]->drs,pt[1]->drs);
-    }
-                                        // make sure always start from the same parameter values
-    int nit(1);
+    TLOG(TLVL_DEBUG+1) << std::format(" ifirst:{} ilast:{} signs: {}:{}",ifirst,ilast,pt[0]->drs,pt[1]->drs);
+
+    // make sure all fits start from the same parameter values
     FitIterate(nit,pin,&fit_res[i]);
 //-----------------------------------------------------------------------------
 // four drift signs defined, fit , do not exclude the hits
@@ -170,10 +139,8 @@ int SegmentFitBase::DefineDriftDirections(const TrkSegment::Par_t* Pin) {
     }
   }
 
-  if (fgDebugMode != 0) {
-    TLOG(TLVL_INFO) << std::format("ibest:{} signs: {}:{} chi2_best:{:8.2f}",
-                                   ibest,pt[0]->drs,pt[1]->drs,chi2_best);
-  }
+    TLOG(TLVL_DEBUG+1) << std::format("ibest:{} signs: {}:{} chi2_best:{:8.2f}",
+                                      ibest,pt[0]->drs,pt[1]->drs,chi2_best);
 
   TrkSegment::Par_t* pbest = &fit_res[ibest];
 //-----------------------------------------------------------------------------
@@ -186,31 +153,77 @@ int SegmentFitBase::DefineDriftDirections(const TrkSegment::Par_t* Pin) {
 //-----------------------------------------------------------------------------
   pt[0]->drs = sgn[ibest][0];
   pt[1]->drs = sgn[ibest][1];
+
+  if (fgDebugMode != 0) {
+    fSegment->print("DefineDriftDirections, first pass - 4 hits");
+  }
 //-----------------------------------------------------------------------------
 // define drift directions of the rest hits wrt the best parameters
 //-----------------------------------------------------------------------------
   for (int i=0; i<nhits; ++i) {
-    SegmentHit* p  = fSegment->Hit(i);
-    if ((p->fMask & ~TrkSegment::kSmallRadiusBit) != 0) continue;   // radius cut from the trial fits is not a reason to skip
-                                        // skip four points with [supposedly] defined drift directions
-    if (p->drs != 0) continue;
-    double dist   = (pbest->X0()-p->wx)*pbest->Nux()+(pbest->Y0()-p->wy)*pbest->Nuy();
-    double rdrift = fSegment->R(p,pbest->T0());
+    SegmentHit* hit  = fSegment->Hit(i);
+
+    // during this pass, skip hits with R < 0.8 mm
+    double rdrift = fSegment->R(hit,pbest->T0());
+    if (rdrift < 0.8) continue;
+
+    if ((hit->fMask & ~TrkSegment::kSmallRadiusBit) != 0) continue;   // radius cut from the trial fits is not a reason to skip
+
+    // skip four points with [supposedly] defined drift directions
+    if (hit->drs != 0) continue;
+
+    double dist   = (pbest->X0()-hit->wx)*pbest->Nux()+(pbest->Y0()-hit->wy)*pbest->Nuy();
     double dr1    = dist-rdrift;
     double dr2    = dist+rdrift;
     double min_dist(1.e6);
     if (fabs(dr1) < fabs(dr2)) {
-      p->drs   =  1;
+      hit->drs   =  1;
       min_dist = fabs(dr1);
     }
     else {
-      p->drs   = -1;
+      hit->drs   = -1;
       min_dist = fabs(dr2);
     }
-    if (min_dist > 1.) p->fMask |= TrkSegment::kLargeDrhoBit;
+    if (min_dist > 1.) hit->fMask |= TrkSegment::kLargeDrhoBit;
   }
+//-----------------------------------------------------------------------------
+// fit one more time, start from pbest
+//-----------------------------------------------------------------------------
+  TrkSegment::Par_t   fit08;
+  int 
+  FitIterate(nit,pbest,&fit08);
   if (fgDebugMode != 0) {
-    fSegment->print();
+    fSegment->print("DefineDriftDirections, second pass");
+  }
+//-----------------------------------------------------------------------------
+// and only after that assign drift directions of the remaining hits
+//-----------------------------------------------------------------------------
+  for (int i=0; i<nhits; ++i) {
+    SegmentHit* hit  = fSegment->Hit(i);
+    // skip hits with already defined drift directions
+    if (hit->drs != 0) continue;
+
+    double rdrift = fSegment->R(hit,pbest->T0());
+
+    if ((hit->fMask & ~TrkSegment::kSmallRadiusBit) != 0) continue;   // radius cut from the trial fits is not a reason to skip
+
+    double dist   = (pbest->X0()-hit->wx)*pbest->Nux()+(pbest->Y0()-hit->wy)*pbest->Nuy();
+    double dr1    = dist-rdrift;
+    double dr2    = dist+rdrift;
+    double min_dist(1.e6);
+    if (fabs(dr1) < fabs(dr2)) {
+      hit->drs   =  1;
+      min_dist = fabs(dr1);
+    }
+    else {
+      hit->drs   = -1;
+      min_dist = fabs(dr2);
+    }
+    if (min_dist > 1.) hit->fMask |= TrkSegment::kLargeDrhoBit;
+  }
+
+  if (fgDebugMode != 0) {
+    fSegment->print("DefineDriftDirections, end");
     TLOG(TLVL_INFO) << std::format("-- END");
   }
 
@@ -288,6 +301,38 @@ int SegmentFitBase::Fit(int NItMax, int DoCleanup, const TrkSegment::Par_t* Pin,
   }
   if (fUnbiasedResiduals) UnbiasedResiduals();
   return rc;
+}
+
+//-----------------------------------------------------------------------------
+bool SegmentFitBase::SignsDefined() const {
+  int ns = fSegment->NStraws();
+  for (int i = 0; i < ns; i++) {
+    SegmentHit* pt = fSegment->Hit(i);
+    if (pt->IsGood() == 1 and pt->drs == 0) return false;
+  }
+  return true;
+}
+
+//-----------------------------------------------------------------------------
+// hits with a drift radius below fMinRadius are excluded from the fit. The radius is recomputed at
+// every fit iteration from the tau of the previous iteration, so a hit can enter or leave the fit.
+// Same radius model as the fit residual: R = V*u + U*u^2, u = t - tau.
+//-----------------------------------------------------------------------------
+int SegmentFitBase::UpdateMinRadiusMask(double Tau) {
+  int    nchg(0);
+  double vd = SegmentHit::fgVDrift;
+  double ud = SegmentHit::fgUDrift;
+  for (int i = 0; i < fSegment->NStraws(); i++) {
+    SegmentHit* pt  = fSegment->Hit(i);
+    bool        was = (pt->fMask & TrkSegment::kSmallRadiusBit) != 0;
+    double      u   = pt->t - Tau;
+    double      r   = vd*u + ud*u*u;
+    bool        out = (r < fMinHitRadius);
+    if (out != was) nchg++;
+    if (out) pt->fMask |=  TrkSegment::kSmallRadiusBit;
+    else     pt->fMask &= ~TrkSegment::kSmallRadiusBit;
+  }
+  return nchg;
 }
 
 

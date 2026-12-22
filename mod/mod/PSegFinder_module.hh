@@ -61,7 +61,7 @@ namespace mu2e {
       fhicl::Atom<int>             fitIterations {Name("fitIterations"   ), Comment("max Newton iterations of the final segment fit"), 4};
       fhicl::Atom<double>          fitTolA       {Name("fitTolA"         ), Comment("fit convergence: iteration stops when |da| is below this"), 1.e-6};
       fhicl::Atom<double>          fitTolTau     {Name("fitTolTau"       ), Comment("fit convergence: iteration stops when |dtau| is below this (ns)"), 1.e-3};
-      fhicl::Atom<double>          minRadius     {Name("minRadius"       ), Comment("hits with R<minRadius are excluded from the fit, recomputed at each fit iteration")};
+      fhicl::Atom<double>          minHitRadius  {Name("minHitRadius"    ), Comment("hits with R<minRadius are excluded from the fit, recomputed at each fit iteration")};
       fhicl::Atom<int>             maxSignPasses {Name("maxSignPasses"), Comment("drift-sign reassignment passes after the final fit (0: off)")};
       fhicl::Atom<bool>            unbiasedResiduals{Name("unbiasedResiduals"), Comment("compute the unbiased residuals SegmentHit::fUbdr (refit without each hit); costs N extra fits per segment"), false};
       fhicl::Atom<int>             fitType        {Name("fitType"        ), Comment("1: SegmentFit (linear drift relation); 2: SegmentFit2 (R = V*t + U*t^2)"), 1};
@@ -88,7 +88,7 @@ namespace mu2e {
   int                       fitType_;             // 1: SegmentFit, 2: SegmentFit2
   bool                      unbiasedResiduals_;
   int                       maxSignPasses_;
-  double                    minRadius_;
+  double                    minHitRadius_;
   int                       fitIterations_;
   double                    fitTolA_;             // fit convergence: |da| tolerance
   double                    fitTolTau_;           // fit convergence: |dtau| tolerance (ns)

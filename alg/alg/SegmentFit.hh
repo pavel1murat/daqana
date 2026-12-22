@@ -37,7 +37,6 @@ public:
   double DbDa(double A) {
     double smn = fSts.yMean();
     double vd  = SegmentHit::fgVDrift;
-
                                         // db/dA = -xbar + smn*cov_xs/(1-smn^2) + A*vd*cov_ts/(sqrt(1+A^2)*(1-smn^2))
     double x = -fSxs.xMean() + smn*fSxs.sigXY()/(1-smn*smn)
              + A*vd*fSts.sigXY()/(sqrt(1+A*A)*(1-smn*smn));
@@ -47,9 +46,10 @@ public:
   double Tau(double A) {
     double smn = fSts.yMean();
     double vd  = SegmentHit::fgVDrift;
-    //    double tau = fSts.xMean()+1./(1-smn*smn)*((A*fSxs.sigXY()-fSys.sigXY())/(vd*sqrt(1+A*A))-smn*fSts.sigXY());
-    double tau = fSts.xMean() - 1./(1-smn*smn)*((A*fSxs.sigXY() - fSys.sigXY())/(vd*sqrt(1+A*A)) + smn*fSts.sigXY());
-    return tau;
+    //    double tau = fSts.xMean()+1./(1-smn*smn)*((A*fSxs.sigXY() - fSys.sigXY())/(vd*sqrt(1+A*A))-smn*fSts.sigXY());
+    double tau       = fSts.xMean()-1./(1-smn*smn)*((A*fSxs.sigXY() - fSys.sigXY())/(vd*sqrt(1+A*A)) + smn*fSts.sigXY());
+    //2026-12-22 : ad-hoc ???
+    return tau-0.25;
   }
 
   double DtauDa(double A) {
