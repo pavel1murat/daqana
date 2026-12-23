@@ -71,6 +71,8 @@ namespace mu2e {
       fhicl::Atom<int>           minNtcNHits     {Name("minNtcNHits"    ), Comment("NTC: Minimum number of time cluster hits")};
       fhicl::Atom<int>           minNGoodNtc     {Name("minNGoodNtc"    ), Comment("NTC: Minimum number of time clusters")};
 
+      fhicl::Atom<int>           minTcNGoodHits  {Name("minTcNGoodHits"  ), Comment("Minimum number of TC hits above minEDep")};
+      fhicl::Atom<float>         minHitEDep      {Name("minHitEDep"     ), Comment("Minimum hit eDep (keV)")};
       // panel segment selection
       fhicl::Atom<int>           minNTsHits      {Name("minNTsHits"    ), Comment("Minimum number of track segment hits")};
       fhicl::Atom<int>           minNGoodTs      {Name("minNGoodTs"    ), Comment("Minimum number of good track segments")};
@@ -95,6 +97,7 @@ namespace mu2e {
       int nPlanes         {   0};
       int maxHitsPerPlane {   0};
       int maxHitsPerPanel {   0};
+      int nGoodHits       {   0};
     };
 
     explicit DaqanaFilter(Parameters const& p);
@@ -153,6 +156,9 @@ namespace mu2e {
     int           minNtcNHits_ ;
     int           minNGoodNtc_ ;
 
+    int           minTcNGoodHits_ ;
+    float         minHitEDep_ ;
+
     int           minNTsHits_;
     int           minNGoodTs_;
 
@@ -198,6 +204,9 @@ namespace mu2e {
 
     , minNtcNHits_     {p().minNtcNHits()     }
     , minNGoodNtc_     {p().minNGoodNtc()     }
+
+    , minTcNGoodHits_  {p().minTcNGoodHits()  }
+    , minHitEDep_      {p().minHitEDep()      }
 
     , minNTsHits_      {p().minNTsHits()      }
     , minNGoodTs_      {p().minNGoodTs()      }
@@ -308,12 +317,14 @@ namespace mu2e {
       
       int     nh_plane[ 36]{};                 // all elements initialized to zero
       int     nh_panel[216]{};                 // all elements initialized to zero
-      //      int     n_tc_planes{0};
       
       unsigned tc_nhits = tc.nhits();
       for (size_t ih=0; ih<tc_nhits; ih++) {
         StrawHitIndex hit_index   = tc.hits().at(ih);
         const mu2e::ComboHit* hit = &ch_coll_->at(hit_index);
+        if (hit->energyDep() > minHitEDep_) {
+          tcp.nGoodHits ++;
+        }
         int plane = hit->strawId().plane();
         int panel = hit->strawId().panel();
         int p216  = plane*6+panel;
@@ -351,7 +362,9 @@ namespace mu2e {
 
     int tc_nhits = Tc.nhits();
 
-    if (tc_nhits < minTcNHits_) return false;
+    if (tc_nhits       < minTcNHits_    ) return false;
+    if (Tcp->nGoodHits < minTcNGoodHits_) return false;
+    
     // may require minimal number of hits per panel - need for alignment strips
     if ((minTcNHitsPanel_ > 0) and (Tcp->maxHitsPerPanel < minTcNHitsPanel_)) return false;
     if ((minNTcPlanes_    > 0) and (Tcp->nPlanes         < minNTcPlanes_   )) return false;
@@ -369,7 +382,8 @@ namespace mu2e {
 
     int tc_nhits = Tc.nhits();
 
-    if (tc_nhits < minNtcNHits_) return false;
+    if (tc_nhits       < minNtcNHits_   ) return false;
+    if (Tcp->nGoodHits < minTcNGoodHits_) return false;
 
     return true;
   }

@@ -16,7 +16,7 @@ BEGIN_PROLOG
   bgHitFiles                  : @nil
   INPUT_MODULE @protect_ignore: RootInput
   TRIGGER_PATH @protect_ignore: "t0"                  ## filtering 
-  PROCESS_NAME @protect_ignore: FilterTcOrNtc
+  PROCESS_NAME @protect_ignore: DaqanaFilter
 END_PROLOG
 
 #include "Stntuple/fcl/stntuple_prologs.fcl"
@@ -53,8 +53,8 @@ physics : {
             minNPanels    : 1
             TimeWindow    : 200 ## assume running with correct calibrations ## 400
             TimeStep      : 50
-            minEDep       : 0.5e-3
-            minNGoodHits  : 2
+#            minEDep       : 0.5e-3
+#            minNGoodHits  : 2
             useTimeStep   : true
             useTimeWindow : false
         }
@@ -122,13 +122,13 @@ physics : {
         DaqanaFilter : { @table::daqana.filters.DaqanaFilter
             tcCollTag       : "TimeCluster"
             selectionType   : "tc_or_ntc"
-            minTcNHits      : 20
+            minTcNHits      : 30
 #            minTcNHitsPanel : -1           ## 10
 #            minTcPlaneNumber: 18          ## station 15 TC only
 #            maxTcPlaneNumber: 23
-            minNGoodTc      :  2
+            minNGoodTc      :  1
                                           ## or one TC N(hits) > 20 
-            minNtcNHits     : 10
+            minNtcNHits     : 15
             minNGoodNtc     :  2
         }
     }
@@ -191,7 +191,7 @@ outputs.defaultOutput.SelectEvents   : [ "t0" ]
 # outputs.defaultOutput.dropMetaData   : "ALL"
 outputs.defaultOutput.outputCommands : [
                                         "keep *_*_*_*"
-                                        # , "drop *_*_*_DaqanaFilter"
+                                        , "drop *_*_*_DaqanaFilter"
                                        ]
 
 physics.producers.KKLine.KKFitSettings.UseCaloCluster : false

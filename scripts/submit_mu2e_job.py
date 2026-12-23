@@ -90,13 +90,13 @@ class SubmitJob:
 # check the environment before anything is created
 #------------------------------------------------------------------------------
         work_dir  = os.getenv('WORK_DIR')
-        source_me = os.path.join(work_dir or '', '.source_me')
+        source_me = os.path.join(work_dir or '', 'source_me')
         if (not work_dir or not os.path.exists(source_me)):
             # a dry run only prints the setup, so it can go ahead without the environment
             if (not args.dry_run):
-                logger.error(f'WORK_DIR={work_dir}: .source_me not found, BAIL OUT')
+                logger.error(f'WORK_DIR={work_dir}: f{source_me} not found, BAIL OUT')
                 sys.exit(1)
-            logger.warning(f'WORK_DIR={work_dir}: .source_me not found, continuing the dry run')
+            logger.warning(f'WORK_DIR={work_dir}: f{source_me} not found, continuing the dry run')
 
         if (args.calib_ver == 'latest' and (not args.calib_run or not os.getenv('RUNDB_DIR'))):
             logger.error('--calib-ver=latest needs --calib-run and $RUNDB_DIR')
@@ -121,13 +121,16 @@ class SubmitJob:
 # output directory and job names, absolute paths: the job starts inside WORK_DIR
 #------------------------------------------------------------------------------
         fcl_job_stub  = os.path.splitext(os.path.basename(args.fcl))[0];
+        # --calib-ver vXXX: the output file names carry rXXX in the fcl stub, see output_fcl_stub
+        output_stub   = self.output_fcl_stub(fcl_job_stub, args.calib_ver)
         pid           = os.getpid()
         now           = datetime.datetime.now()
         formatted_now = now.strftime("%Y-%m-%d-%H-%M")
         host          = socket.gethostname()
         # the input dataset ID, when there is one, goes between the date/time stub and the fcl stub
         dsid_stub     = f'{input_dsid}.' if input_dsid else ''
-        output_dir    = os.path.abspath(f'results/{formatted_now}.{dsid_stub}{fcl_job_stub}.{host}.{pid}')
+        # the job directory carries the output fcl stub, i.e. the rXXX stub when --calib-ver vXXX is given
+        output_dir    = os.path.abspath(f'results/{formatted_now}.{dsid_stub}{output_stub}.{host}.{pid}')
         template_fcl  = os.path.abspath(args.fcl)
         job_fcl       = os.path.join(output_dir, f'{fcl_job_stub}.{pid}.fcl')
         # the log file carries the rrrrrr_ssssss stub of the first input file, if it has one in the standard place
@@ -135,7 +138,7 @@ class SubmitJob:
         stub       = self.run_subrun_stub(first_file) if first_file else None
         if (first_file and stub is None):
             logger.warning(f'{first_file} has no rrrrrr_ssssss stub, the log file name uses the run number')
-        logfile       = f'log.mu2e.{input_dsid}.{fcl_job_stub}.{stub or run_number}.log'
+        logfile       = f'log.mu2e.{input_dsid}.{output_stub}.{stub or run_number}.log'
 #------------------------------------------------------------------------------
 # calibrations and overrides, see overrides_cmd
 #------------------------------------------------------------------------------
@@ -155,7 +158,11 @@ class SubmitJob:
 # process redefinitions and appends
 #------------------------------------------------------------------------------
         self.run_shell(f'{overrides} > {q(job_fcl)}')
-        self.add_fcl_stub_to_hist_file(job_fcl, fcl_job_stub)
+        if (args.calib_ver and args.calib_ver != 'latest'):
+            # --calib-ver vXXX: the rXXX stub goes into all output names (histograms, ntuples, art files)
+            self.add_fcl_stub_to_hist_file(job_fcl, output_stub, all_outputs=True)
+        else:
+            self.add_fcl_stub_to_hist_file(job_fcl, fcl_job_stub)
         if (input_dsid):
             self.override_output_dsid(job_fcl, input_dsid)
         if (args.run is not None):
@@ -217,14 +224,34 @@ class SubmitJob:
         logger.info(f'submitted, log in {os.path.join(output_dir, logfile)}')
 
 #------------------------------------------------------------------------------
+# fcl stub used in output file names when --calib-ver is given as vXXX (not 'latest'):
+#  - stub ends with _raaa : _raaa is replaced by _rXXX
+#  - otherwise            : _rXXX is appended
+#------------------------------------------------------------------------------
+    def output_fcl_stub(self, fcl_stub, calib_ver):
+        if (not calib_ver or calib_ver == 'latest'):
+            return fcl_stub
+        match = re.fullmatch(r'v?(\d+)', calib_ver)
+        if (match is None):
+            logger.error(f'--calib-ver {calib_ver}: expected vXXX, e.g. v100')
+            sys.exit(1)
+        suffix = f'r{match.group(1)}'
+        if (re.search(r'_r\d+\Z', fcl_stub)):
+            return re.sub(r'_r\d+\Z', f'_{suffix}', fcl_stub)
+        return f'{fcl_stub}_{suffix}'
+
+#------------------------------------------------------------------------------
 # add the input FCL basename to any configured TFileService output name
 #------------------------------------------------------------------------------
-    def add_fcl_stub_to_hist_file(self, fcl_path, fcl_stub):
+    def add_fcl_stub_to_hist_file(self, fcl_path, fcl_stub, all_outputs=False):
         with open(fcl_path, encoding="utf-8") as f:
             text = f.read()
 
+        # all_outputs: also the THistModule ntuples and the art RootOutput files
+        key = (r'(?:services\.TFileService\.fileName|[^#\n]*THistModule\.histFileName|'
+               r'outputs\.[\w.]+\.fileName)') if all_outputs else r'services\.TFileService\.fileName'
         pattern = re.compile(
-            r'^(\s*services\.TFileService\.fileName\s*:\s*")(.*?)("[^\n]*)$',
+            rf'^(\s*{key}\s*:\s*")(.*?)("[^\n]*)$',
             re.MULTILINE)
 
         def add_stub(match):

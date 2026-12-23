@@ -105,13 +105,16 @@ daqana : {
             minTcNHitsPanel  : -1     ## off by default
             minNTcPlanes     : -1     ## when <= 0, has no effect
             maxNTcPlanes     : -1     ## when <= 0, has no effect
-            minTcPlaneNumber : 1000  ## plane ID lower bound; active with maxTcPlaneNumber when min <= max
-            maxTcPlaneNumber : -1    ## plane ID upper bound; active with minTcPlaneNumber when min <= max
-            minNGoodTc       : 0
-                                      # multiple time clusters (selection-wise OR'ed with the single TC) 
+            minTcPlaneNumber : 1000   ## plane ID lower bound; active with maxTcPlaneNumber when min <= max
+            maxTcPlaneNumber : -1     ## plane ID upper bound; active with minTcPlaneNumber when min <= max
+            minNGoodTc       :  0
+                                      ## multiple time clusters (selection-wise OR'ed with the single TC) 
             minNtcNHits      : 10
             minNGoodNtc      : 0
-                                      # track segment filter: mode="ts"
+
+            minTcNGoodHits   : 2
+            minHitEDep       : 0.5e-3 ## 0.5 KeV 
+                                      ## track segment filter: mode="ts"
             minNTsHits       : 4
             minNGoodTs       : 0
             
